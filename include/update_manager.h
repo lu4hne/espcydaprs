@@ -67,6 +67,10 @@ private:
 
     void setupWebRoutes();
     void handleHttpRoot();
+    void handleHttpChat();
+    void handleApiMessages();
+    void handleApiSendMessage();
+    void handleApiBeacon();
     void handleHttpSaveConfig();
     void handleHttpOtaFinish();
     void handleHttpOtaUpload();

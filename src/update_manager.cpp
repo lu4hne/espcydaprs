@@ -539,6 +539,10 @@ void UpdateManager::update() {
 
 void UpdateManager::setupWebRoutes() {
     _server.on("/", HTTP_GET, [this]() { handleHttpRoot(); });
+    _server.on("/chat", HTTP_GET, [this]() { handleHttpChat(); });
+    _server.on("/api/messages", HTTP_GET, [this]() { handleApiMessages(); });
+    _server.on("/api/send", HTTP_POST, [this]() { handleApiSendMessage(); });
+    _server.on("/api/beacon", HTTP_POST, [this]() { handleApiBeacon(); });
     _server.on("/save", HTTP_POST, [this]() { handleHttpSaveConfig(); });
     _server.on("/update", HTTP_POST,
                [this]() { handleHttpOtaFinish(); },
@@ -568,9 +572,11 @@ void UpdateManager::handleHttpRoot() {
 
     html += "<div class='card'><h1>ESP32-2432S024C APRS <span class='badge'>v" + String(FIRMWARE_VERSION) + "</span></h1>";
     html += "<p style='font-size:12px;color:#94a3b8;margin:4px 0 10px;'>Tracker VHF/UHF 1200 bps + Estación Fija + IGate APRS-IS</p>";
-    html += "<div><span class='badge'>IGate: " + String(Igate.getStateText()) + "</span>";
+    html += "<div style='margin-bottom:12px;'><span class='badge'>IGate: " + String(Igate.getStateText()) + "</span>";
     html += "<span class='badge'>RF->IS: " + String(Igate.getRfToIsCount()) + " pkts</span>";
-    html += "<span class='badge'>Passcode: " + String(Igate.getEffectivePasscode()) + "</span></div></div>";
+    html += "<span class='badge'>Passcode: " + String(Igate.getEffectivePasscode()) + "</span></div>";
+    html += "<div class='row'><a href='/chat' style='flex:1;text-align:center;text-decoration:none;padding:10px;border-radius:8px;background:#38bdf8;color:#082f49;font-weight:700;font-size:14px;'>💬 Mensajes APRS (" + String(Aprs.getMessageCount()) + ")</a>";
+    html += "<a href='/' style='flex:1;text-align:center;text-decoration:none;padding:10px;border-radius:8px;background:#0f172a;color:#5bc0be;border:1px solid #3a506b;font-weight:700;font-size:14px;'>⚙️ Config &amp; OTA</a></div></div>";
 
     html += "<form class='card' action='/save' method='POST'>";
     html += "<h2>1. Modelo de Placa, Pinout y Estación</h2>";
@@ -721,6 +727,216 @@ void UpdateManager::handleHttpSaveConfig() {
 
     _server.sendHeader("Location", "/", true);
     _server.send(302, "text/plain", "Guardado");
+}
+
+static const char CYD_CHAT_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>ESP32 CYD APRS — Mensajes WiFi</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#0b132b;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  header{background:#1c2541;border-bottom:1px solid #3a506b;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .title{font-weight:700;font-size:15px;color:#5bc0be}
+  .nav{display:flex;gap:6px}
+  .nav a,.nav button{background:#0f172a;color:#e2e8f0;border:1px solid #3a506b;border-radius:7px;padding:6px 10px;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer}
+  .nav .bcn{background:#10b981;color:#042f2e;border-color:#10b981}
+  .status{background:#111b33;border-bottom:1px solid #263859;padding:6px 12px;font-size:11.5px;color:#94a3b8;display:flex;flex-wrap:wrap;gap:10px}
+  .status b{color:#e2e8f0}
+  #chat{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+  .empty{text-align:center;color:#64748b;font-size:13px;margin:auto;padding:20px}
+  .msg{max-width:84%;padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.35;word-break:break-word;cursor:pointer}
+  .msg.in{align-self:flex-start;background:#1c2541;border:1px solid #3a506b;border-bottom-left-radius:3px}
+  .msg.out{align-self:flex-end;background:#0f3d3e;border:1px solid #14b8a6;border-bottom-right-radius:3px}
+  .meta{font-size:11px;color:#94a3b8;margin-bottom:3px;display:flex;justify-content:space-between;gap:10px}
+  .meta .call{font-weight:700;color:#5bc0be}
+  .msg.out .meta .call{color:#5eead4}
+  .foot{font-size:10.5px;margin-top:4px;display:flex;justify-content:flex-end;gap:6px;color:#94a3b8}
+  .st-ok{color:#4ade80;font-weight:700}
+  .st-wait{color:#facc15}
+  .st-fail{color:#f87171;font-weight:700}
+  .via{background:#0b132b;border:1px solid #334155;border-radius:4px;padding:0 4px;font-size:10px;color:#cbd5e1}
+  form{background:#1c2541;border-top:1px solid #3a506b;padding:10px;display:flex;gap:6px;align-items:center}
+  input{background:#0f172a;color:#fff;border:1px solid #475569;border-radius:8px;padding:10px;font-size:14px;outline:none}
+  input:focus{border-color:#5bc0be}
+  #dest{width:108px;text-transform:uppercase;font-weight:700}
+  #txt{flex:1;min-width:0}
+  #btnSend{background:#38bdf8;color:#082f49;border:none;border-radius:8px;padding:10px 14px;font-weight:700;font-size:14px;cursor:pointer}
+  #btnSend:disabled{opacity:.5}
+  .toast{position:fixed;top:54px;left:50%;transform:translateX(-50%);background:#10b981;color:#042f2e;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <div class="title" id="hdrCall">CYD APRS Chat</div>
+  <div class="nav">
+    <button class="bcn" type="button" onclick="sendBeacon()">Baliza</button>
+    <a href="/">Config / OTA</a>
+  </div>
+</header>
+<div class="status" id="stBar">Conectando...</div>
+<div class="toast" id="toast"></div>
+<div id="chat"><div class="empty">Cargando mensajes APRS...</div></div>
+<form id="frm" onsubmit="sendMsg(event)">
+  <input id="dest" maxlength="9" placeholder="INDICAT." required autocomplete="off">
+  <input id="txt" maxlength="67" placeholder="Escribe mensaje APRS..." required autocomplete="off">
+  <button id="btnSend" type="submit">Enviar</button>
+</form>
+<script>
+let lastSig = "";
+function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function toast(m,err){
+  const t=document.getElementById("toast");
+  t.textContent=m; t.style.background=err?"#ef4444":"#10b981"; t.style.color=err?"#fff":"#042f2e";
+  t.style.display="block"; clearTimeout(t._tm); t._tm=setTimeout(()=>t.style.display="none",2400);
+}
+function fmtAge(s){
+  if(s<60) return s+"s";
+  if(s<3600) return Math.floor(s/60)+"m";
+  return Math.floor(s/3600)+"h";
+}
+function pickPeer(call){
+  document.getElementById("dest").value=call;
+  document.getElementById("txt").focus();
+}
+async function poll(){
+  try{
+    const r=await fetch("/api/messages",{cache:"no-store"});
+    if(!r.ok) return;
+    const d=await r.json();
+    document.getElementById("hdrCall").textContent="💬 "+d.call;
+    document.getElementById("stBar").innerHTML=
+      "<span>IGate: <b>"+esc(d.igate)+"</b></span>"+
+      "<span>TX: <b>"+d.tx+"</b></span>"+
+      "<span>RX: <b>"+d.rx+"</b></span>"+
+      "<span>AudioRX: <b>"+d.aud+"%</b></span>";
+    const sig=JSON.stringify(d.msgs);
+    if(sig===lastSig) return;
+    lastSig=sig;
+    const box=document.getElementById("chat");
+    const atBottom=(box.scrollHeight-box.scrollTop-box.clientHeight)<60;
+    if(!d.msgs||d.msgs.length===0){
+      box.innerHTML='<div class="empty">Sin mensajes APRS todavía.<br>Tocá un mensaje recibido para responder rápido.</div>';
+      return;
+    }
+    let html="";
+    for(const m of d.msgs){
+      const cls=m.in?"in":"out";
+      const via=m.is?"IS":"RF";
+      let st="";
+      if(!m.in){
+        if(m.st===2) st='<span class="st-ok">✓✓ ACK</span>';
+        else if(m.st===1) st='<span class="st-wait">⏳ Esperando ACK</span>';
+        else if(m.st===3) st='<span class="st-fail">✕ Sin ACK</span>';
+      }
+      html+='<div class="msg '+cls+'" onclick="pickPeer(\''+esc(m.peer)+'\')">'+
+            '<div class="meta"><span class="call">'+(m.in?'De: ':'Para: ')+esc(m.peer)+'</span><span>'+fmtAge(m.age)+'</span></div>'+
+            '<div>'+esc(m.txt)+'</div>'+
+            '<div class="foot"><span class="via">'+via+'</span>'+(m.id?'<span>#'+esc(m.id)+'</span>':'')+st+'</div>'+
+            '</div>';
+    }
+    box.innerHTML=html;
+    if(atBottom) box.scrollTop=box.scrollHeight;
+  }catch(e){}
+}
+async function sendMsg(ev){
+  ev.preventDefault();
+  const destEl=document.getElementById("dest"), txtEl=document.getElementById("txt"), btn=document.getElementById("btnSend");
+  const dest=destEl.value.trim().toUpperCase(), txt=txtEl.value.trim();
+  if(!dest||!txt) return;
+  btn.disabled=true;
+  try{
+    const body=new URLSearchParams({dest,text:txt});
+    const r=await fetch("/api/send",{method:"POST",body});
+    const j=await r.json();
+    if(j.ok){ txtEl.value=""; toast("Mensaje enviado a "+dest); poll(); }
+    else toast(j.err||"Error al enviar",true);
+  }catch(e){ toast("Error de conexión",true); }
+  btn.disabled=false;
+}
+async function sendBeacon(){
+  try{
+    const r=await fetch("/api/beacon",{method:"POST"});
+    const j=await r.json();
+    toast(j.ok?"Baliza transmitida":"No se pudo emitir baliza",!j.ok);
+    poll();
+  }catch(e){ toast("Error de conexión",true); }
+}
+poll();
+setInterval(poll, 2500);
+</script>
+</body>
+</html>)rawliteral";
+
+void UpdateManager::handleHttpChat() {
+    Aprs.clearUnreadMessages();
+    _server.send_P(200, "text/html", CYD_CHAT_HTML);
+}
+
+void UpdateManager::handleApiMessages() {
+    const AprsConfig& c = Aprs.config();
+    JsonDocument doc;
+
+    char fullCall[16];
+    if (c.ssid > 0) snprintf(fullCall, sizeof(fullCall), "%s-%u", c.callsign, c.ssid);
+    else            snprintf(fullCall, sizeof(fullCall), "%s", c.callsign);
+
+    doc["call"]  = fullCall;
+    doc["igate"] = Igate.getStateText();
+    doc["tx"]    = Modem.getTxPacketCount();
+    doc["rx"]    = Modem.getRxPacketCount();
+    doc["aud"]   = Modem.getRxAudioLevel();
+
+    JsonArray arr = doc["msgs"].to<JsonArray>();
+    int count = Aprs.getMessageCount();
+    uint32_t now = millis();
+
+    // Aprs.getMessage(0) es el más reciente -> emitir del más antiguo al más reciente
+    for (int i = count - 1; i >= 0; i--) {
+        const AprsMessageEntry& m = Aprs.getMessage(i);
+        if (!m.active) continue;
+        JsonObject o = arr.add<JsonObject>();
+        o["in"]   = m.incoming;
+        o["is"]   = m.sentViaIs;
+        o["peer"] = m.peerCall;
+        o["txt"]  = m.text;
+        o["id"]   = m.msgId;
+        o["st"]   = (uint8_t)m.state;
+        o["age"]  = (now >= m.timestampMs) ? ((now - m.timestampMs) / 1000UL) : 0UL;
+    }
+
+    String out;
+    serializeJson(doc, out);
+    _server.send(200, "application/json", out);
+}
+
+void UpdateManager::handleApiSendMessage() {
+    String dest = _server.arg("dest");
+    String text = _server.arg("text");
+    dest.trim();
+    dest.toUpperCase();
+    text.trim();
+
+    if (dest.length() < 2 || text.length() == 0) {
+        _server.send(400, "application/json", "{\"ok\":false,\"err\":\"Indicativo o texto vacio\"}");
+        return;
+    }
+
+    bool ok = Aprs.sendTextMessage(dest.c_str(), text.c_str(), false);
+    Ui.requestRedraw();
+    if (ok) {
+        _server.send(200, "application/json", "{\"ok\":true}");
+    } else {
+        _server.send(500, "application/json", "{\"ok\":false,\"err\":\"Cola TX ocupada\"}");
+    }
+}
+
+void UpdateManager::handleApiBeacon() {
+    bool ok = Aprs.sendPositionBeacon(false);
+    Ui.requestRedraw();
+    _server.send(ok ? 200 : 500, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
 }
 
 void UpdateManager::handleHttpOtaFinish() {

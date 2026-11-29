@@ -1,4 +1,4 @@
-# ESP32 CYD (`ESP32-2432S024C` / `ESP32-2432S028R`) — Transceptor APRS 1200 bps / Tracker / Estación Fija + IGate + Estación Meteorológica WX (`v1.6.8`)
+# ESP32 CYD (`ESP32-2432S024C` / `ESP32-2432S028R`) — Transceptor APRS 1200 bps / Tracker / Estación Fija + IGate + Estación Meteorológica WX (`v1.6.9`)
 
 Aplicación completa de **codificación y decodificación APRS a 1200 baudios (AFSK Bell 202 / AX.25)** con **IGate APRS-IS bidireccional por WiFi**, **telemetría meteorológica I2C (`BME280 / BMP280`)** y **actualización de firmware por MicroSD y Web OTA**, diseñada para la familia de placas **ESP32 Cheap Yellow Display (CYD)** tanto en sus variantes con controlador **`ILI9341`** como **`ST7789` (1-USB)** y paneles táctiles **`CST820` (I2C)** o **`XPT2046` (SPI dedicado o compartido)**.
 
@@ -53,7 +53,7 @@ Permite conectar directamente un handy o base **Yaesu** o **Baofeng** (en VHF `1
 * **Actualización de Firmware por MicroSD y OTA (`CONF 4/7`):**
   * **Auto-Actualización por MicroSD en Arranque:** Si insertas una tarjeta MicroSD con `/update.bin` o `/firmware.bin`, la placa lo detecta al encender, muestra la barra de progreso en pantalla, actualiza la Flash y renombra el archivo a `/update.bak` para evitar bucles.
   * **Escáner e Instalador MicroSD en Pantalla:** En `CONF 4/7` puedes pulsar **`[ESCANEAR SD]`** para listar archivos `.bin` en la tarjeta e instalarlos con un toque.
-  * **Portal Web Local + Subida OTA por Navegador (`WebServer` + `ArduinoOTA`):** En modo IGate (o pulsando **`[PORTAL WEB / AP WIFI OTA]`** que levanta la red WiFi `CYD-APRS-<INDICATIVO>` en `http://192.168.4.1`), puedes configurar toda la estación o subir un archivo `firmware.bin` desde el celular o PC (`http://<IP>/update`).
+  * **Portal Web Local + Mensajería APRS por WiFi + Subida OTA (`WebServer` + `ArduinoOTA`):** En modo IGate (o pulsando **`[PORTAL WEB / AP WIFI OTA]`** que levanta la red WiFi `CYD-APRS-<INDICATIVO>` en `http://192.168.4.1`), puedes configurar toda la estación, **leer y enviar mensajes APRS estilo chat en tiempo real desde el celular o PC (`http://<IP>/chat`) con estado de `ACK`, respuesta rápida al tocar un mensaje y disparo de baliza**, o subir un archivo `firmware.bin` por navegador (`http://<IP>/update`).
   * **Actualización Remota HTTP/HTTPS (`OTA URL`):** Descarga directa desde URL `.bin` o servidor con manifiesto JSON y validación de versión semántica (`SemVer`).
 * **Módem DSP AFSK 1200 bps (Bell 202) en Tiempo Real (`Core 0`):**
   * **Modulador TX:** Síntesis Digital Directa (DDS) de fase continua para tonos **Mark (`1200 Hz`)** y **Space (`2200 Hz`)** en `GPIO 26` (`DAC2`) y en el pin de expansión seleccionado (`IO4`, `IO27`, `IO21` o `IO17`) mediante modulador Sigma-Delta a `312.5 kHz`, con codificación NRZI, *bit-stuffing* HDLC, `CRC-16 CCITT` y control automático de PTT (`GPIO 22`).
@@ -300,7 +300,7 @@ La barra inferior mantiene **5 botones amplios dedicados a la operación de radi
 2. **`MONIT` (Monitor de Tráfico AX.25 / IGate + Diagnóstico DSP Opcional):**
    * Lista en tiempo real de paquetes decodificados con distancia (`km`), rumbo cardinal y etiqueta verde **`[IGATE]`** cuando el paquete fue inyectado o recibido desde **APRS-IS**.
    * **Botón opcional `[DIAG]` (esquina superior derecha):** Apagado por defecto (sin impacto en rendimiento). Al activarlo reinicia los contadores y muestra en vivo las métricas del demodulador DSP sobre señales reales (`DC` de polarización ADC, porcentaje Mark `M%`, banderas `0x7E`, errores `CRC`, tramas abortadas y detección de `CLIPPING ADC` o ausencia de banderas).
-   * **Arquitectura de Recepción Prioritaria RF (`v1.6.8`):** La tarea dedicada `AFSK_RX` corre en **Core 1 con prioridad máxima (`10`)** disparada por el **Timer de Hardware 3 (`104 µs` / `9600 Hz`)**, con demodulador DSP 100% entero y cola de `16` tramas, completamente aislada del stack WiFi/TCP-IP (Core 0) y sin pausas al conectar WiFi o abrir el Portal OTA. Incluye timeouts I2C (`50 ms`) en `Wire`/`Wire1` y sensor meteorológico en `APAGADO` por defecto.
+   * **Arquitectura de Recepción Prioritaria RF (`v1.6.9`):** La tarea dedicada `AFSK_RX` corre en **Core 1 con prioridad máxima (`10`)** disparada por el **Timer de Hardware 3 (`104 µs` / `9600 Hz`)**, con demodulador DSP 100% entero y cola de `16` tramas, completamente aislada del stack WiFi/TCP-IP (Core 0) y sin pausas al conectar WiFi o abrir el Portal OTA. Incluye timeouts I2C (`50 ms`) en `Wire`/`Wire1` y sensor meteorológico en `APAGADO` por defecto.
 3. **`MSJS` (Mensajes APRS Bidireccionales por RF y APRS-IS):**
    * Redacta mensajes con el teclado táctil QWERTY, con confirmación automática **`ACK`** y reintentos.
    * **Respuesta con un toque:** Toca cualquier mensaje recibido en la lista para abrir directamente la ventana de respuesta hacia ese corresponsal.
@@ -322,7 +322,7 @@ La barra inferior mantiene **5 botones amplios dedicados a la operación de radi
    * **Página 6 (`6/7: EMERGENCIA SOS`):**
      * Intervalo de baliza SOS (`60s` / `120s` / `180s`), activación de mensaje directo de auxilio, destinatario (`CALLSIGN`) y alerta sonora por parlante.
    * **Página 7 (`7/7: CREDITOS Y VERSION` — Siempre la última página / About):**
-     * Muestra créditos del proyecto (`LU4HNE`), versión instalada (`v1.6.8`), hardware activo (`Driver TFT` con indicador `(Inv)`, `Touch`, `Pin Audio TX`, `IP`, `Passcode` y memoria RAM libre). Tocar esta tarjeta alterna rápidamente la inversión de color de pantalla.
+     * Muestra créditos del proyecto (`LU4HNE`), versión instalada (`v1.6.9`), hardware activo (`Driver TFT` con indicador `(Inv)`, `Touch`, `Pin Audio TX`, `IP`, `Passcode` y memoria RAM libre). Tocar esta tarjeta alterna rápidamente la inversión de color de pantalla.
      * Incluye selectores de brillo del **LED Azul (`LED: TENUE / MEDIO / OFF`)**, brillo de pantalla **TFT (`TFT: 100% / 65% / 35% / 15%`)**, **`[GUARDAR]`** y **`[REINICIAR]`**.
 
 ---
