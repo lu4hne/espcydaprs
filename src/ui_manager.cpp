@@ -1820,7 +1820,18 @@ void UiManager::handleConfigTouch(uint16_t tx, uint16_t ty) {
     } else if (_cfgPage == 1) {
         // Página 2: Modelo de Placa / Color (NORM/INV) / Pin TX / Radio Preset / TX Delay / TX Volume / Intervalo / Auto-ACK / Digi
         if (ty >= 55 && ty <= 88) {
-            if (tx >= 88 && tx <= 152) {
+            if (tx < 88) {
+                // Alternar Modelo de Placa (ILI9341 <-> ST7789) y guardar en NVS
+                BoardModel next = (cfg.boardModel == BOARD_MODEL_ILI9341)
+                                  ? BOARD_MODEL_ST7789
+                                  : BOARD_MODEL_ILI9341;
+                Aprs.applyBoardModel(next);
+                Aprs.saveConfig();
+                applyDisplayHardware();
+                showToast(next == BOARD_MODEL_ST7789 ? "Placa: ST7789 (TX IO21)" : "Placa: ILI9341 (TX IO27)", COL_GREEN);
+                _needsFullRedraw = true;
+                return;
+            } else if (tx >= 88 && tx <= 152) {
                 // Alternar Inversión de Color de Pantalla (TFT_INVON / TFT_INVOFF)
                 setDisplayInvert(!cfg.displayInvert);
                 showToast(cfg.displayInvert ? "Color Invertido (TFT_INVON)" : "Color Normal (TFT_INVOFF)", COL_GREEN);

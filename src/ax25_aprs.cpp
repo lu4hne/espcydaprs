@@ -102,10 +102,8 @@ void AprsEngine::loadConfig() {
     _cfg.boardModel = prefs.getUChar("brdMod", defaultBoard);
     _cfg.displayInvert = prefs.getBool("dispInv", false);
     _cfg.txAudioPin = prefs.getUChar("txPin", (_cfg.boardModel == BOARD_MODEL_ST7789) ? 21 : 27);
-    // En la placa ST7789 (1 USB), GPIO 27 es el Backlight de la pantalla TFT y GPIO 21 es la salida de Audio TX
-    // en el conector blanco junto a IO22 (PTT); si quedó 27 o 4 en NVS, usar GPIO 21 por defecto.
-    if (_cfg.boardModel == BOARD_MODEL_ST7789 && (_cfg.txAudioPin == 27 || _cfg.txAudioPin == 4)) {
-        _cfg.txAudioPin = 21;
+    if (_cfg.txAudioPin != 27 && _cfg.txAudioPin != 21 && _cfg.txAudioPin != 4 && _cfg.txAudioPin != 17 && _cfg.txAudioPin != 26) {
+        _cfg.txAudioPin = (_cfg.boardModel == BOARD_MODEL_ST7789) ? 21 : 27;
     }
 
     _cfg.stationMode = prefs.getUChar("stMode", STATION_MODE_TRACKER);
@@ -182,9 +180,6 @@ void AprsEngine::loadConfig() {
 }
 
 void AprsEngine::saveConfig() {
-    if (_cfg.boardModel == BOARD_MODEL_ST7789 && _cfg.txAudioPin == 27) {
-        _cfg.txAudioPin = 21;
-    }
     Preferences prefs;
     if (!prefs.begin("aprs_cfg", false)) {
         Serial.println(F("[CONFIG] ERROR: No se pudo abrir NVS 'aprs_cfg' para guardar!"));
