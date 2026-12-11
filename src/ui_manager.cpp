@@ -18,7 +18,9 @@ UiManager Ui;
 #define COL_WHITE       0xFFFF
 #define COL_MUTED       0x9CF3  // Gris claro para etiquetas
 
-UiManager::UiManager() : _tft(TFT_eSPI()) {}
+UiManager::UiManager() : _tft(TFT_eSPI()) {
+    memset(_wifiScanList, 0, sizeof(_wifiScanList));
+}
 
 void UiManager::begin() {
     _tft.init();
@@ -198,6 +200,14 @@ void UiManager::update() {
     if (_showCancelModal) {
         if (_needsFullRedraw) {
             drawEmergCancelModal();
+            _needsFullRedraw = false;
+        }
+        return;
+    }
+
+    if (_showWifiScanModal) {
+        if (_needsFullRedraw) {
+            drawWifiScanModal();
             _needsFullRedraw = false;
         }
         return;
@@ -1025,18 +1035,26 @@ void UiManager::drawConfig(bool fullRedraw) {
 
     } else if (_cfgPage == 2) {
         // Página 3: Configuración de WiFi e IGate APRS-IS
-        // Fila 1 (y=52..86): WiFi SSID y Contraseña WiFi
-        _tft.fillRoundRect(6, 52, 168, 34, 3, COL_CARD);
-        _tft.drawRoundRect(6, 52, 168, 34, 3, COL_BORDER);
-        char ssidDisp[24];
-        snprintf(ssidDisp, sizeof(ssidDisp), "WiFi:%s", strlen(cfg.wifiSsid) > 0 ? cfg.wifiSsid : "(Tocar)");
+        // Fila 1 (y=52..86): WiFi SSID, Botón BUSCAR redes y Contraseña WiFi
+        _tft.fillRoundRect(6, 52, 126, 34, 3, COL_CARD);
+        _tft.drawRoundRect(6, 52, 126, 34, 3, COL_BORDER);
+        char ssidDisp[18];
+        if (strlen(cfg.wifiSsid) > 0) {
+            snprintf(ssidDisp, sizeof(ssidDisp), "W:%.12s", cfg.wifiSsid);
+        } else {
+            strlcpy(ssidDisp, "WiFi:(Vacio)", sizeof(ssidDisp));
+        }
         _tft.setTextColor(COL_YELLOW, COL_CARD);
-        _tft.drawString(ssidDisp, 12, 61, 2);
+        _tft.drawString(ssidDisp, 10, 61, 2);
 
-        _tft.fillRoundRect(180, 52, 134, 34, 3, COL_CARD);
-        _tft.drawRoundRect(180, 52, 134, 34, 3, COL_BORDER);
+        _tft.fillRoundRect(136, 52, 70, 34, 3, COL_ACCENT);
+        _tft.setTextColor(COL_BG, COL_ACCENT);
+        _tft.drawCentreString("BUSCAR", 171, 61, 2);
+
+        _tft.fillRoundRect(210, 52, 104, 34, 3, COL_CARD);
+        _tft.drawRoundRect(210, 52, 104, 34, 3, COL_BORDER);
         _tft.setTextColor(COL_WHITE, COL_CARD);
-        _tft.drawCentreString(strlen(cfg.wifiPass) > 0 ? "Clave: [****]" : "Clave: (Vacia)", 247, 61, 2);
+        _tft.drawCentreString(strlen(cfg.wifiPass) > 0 ? "Clave:[***]" : "Clave:Vacia", 262, 61, 2);
 
         // Fila 2 (y=91..125): Servidor APRS-IS y Passcode
         _tft.fillRoundRect(6, 91, 188, 34, 3, COL_CARD);
@@ -1407,6 +1425,7 @@ void UiManager::handleKeyboardTouch(uint16_t tx, uint16_t ty) {
     // Botones superiores ESC y OK (zona superior hasta y <= 35)
     if (ty <= 35) {
         if (tx >= 195 && tx <= 255) {
+            _wifiReconnectAfterKb = false;
             _kbTarget = KB_NONE;
             _needsFullRedraw = true;
             return;
@@ -1536,7 +1555,112 @@ void UiManager::commitKeyboardValue() {
     }
     if (isCfg) {
         Aprs.saveConfig();
-        showToast("Config guardada!", COL_GREEN);
+        if (_wifiReconnectAfterKb && _kbTarget == KB_CFG_WIFI_PASS) {
+            _wifiReconnectAfterKb = false;
+            bool igActive = (cfg.stationMode == STATION_MODE_FIXED_IGATE) || cfg.igateEnabled;
+            if (igActive) {
+                showToast("WiFi guardado! Conectando...", COL_GREEN);
+                Igate.reconnectNow();
+            } else {
+                showToast("WiFi y clave guardados!", COL_GREEN);
+            }
+        } else {
+            showToast("Config guardada!", COL_GREEN);
+        }
+    }
+}
+
+void UiManager::drawWifiScanModal() {
+    _tft.fillScreen(COL_BG);
+
+    // Encabezado
+    _tft.fillRect(0, 0, 320, 28, COL_HEADER);
+    char hdr[36];
+    snprintf(hdr, sizeof(hdr), "REDES WIFI 2.4GHz (%u)", (unsigned)_wifiScanCount);
+    _tft.setTextColor(COL_ACCENT, COL_HEADER);
+    _tft.drawString(hdr, 8, 5, 2);
+
+    const AprsConfig& cfg = Aprs.config();
+    if (_wifiScanCount == 0) {
+        _tft.setTextColor(COL_ORANGE, COL_BG);
+        _tft.drawCentreString("No se encontraron redes 2.4GHz", 160, 100, 2);
+        _tft.setTextColor(COL_MUTED, COL_BG);
+        _tft.drawCentreString("Toca REESCANEAR para reintentar", 160, 124, 2);
+    } else {
+        for (uint8_t i = 0; i < _wifiScanCount && i < MAX_WIFI_SCAN; i++) {
+            int y = 32 + i * 27;
+            bool isCurrent = (strlen(cfg.wifiSsid) > 0 && strcmp(cfg.wifiSsid, _wifiScanList[i].ssid) == 0);
+            _tft.fillRoundRect(6, y, 308, 25, 3, COL_CARD);
+            _tft.drawRoundRect(6, y, 308, 25, 3, isCurrent ? COL_GREEN : COL_BORDER);
+
+            char nameBuf[24];
+            snprintf(nameBuf, sizeof(nameBuf), "%.20s", _wifiScanList[i].ssid);
+            _tft.setTextColor(isCurrent ? COL_YELLOW : COL_WHITE, COL_CARD);
+            _tft.drawString(nameBuf, 12, y + 4, 2);
+
+            char metaBuf[16];
+            snprintf(metaBuf, sizeof(metaBuf), "%s %ddB",
+                     _wifiScanList[i].secured ? "WPA" : "LIB", (int)_wifiScanList[i].rssi);
+            uint16_t sigCol = (_wifiScanList[i].rssi >= -65) ? COL_GREEN :
+                              (_wifiScanList[i].rssi >= -78) ? COL_YELLOW : COL_ORANGE;
+            _tft.setTextColor(sigCol, COL_CARD);
+            _tft.drawRightString(metaBuf, 308, y + 4, 2);
+        }
+    }
+
+    // Barra inferior: REESCANEAR y CANCELAR
+    _tft.fillRoundRect(6, 202, 150, 32, 4, COL_ACCENT);
+    _tft.setTextColor(COL_BG, COL_ACCENT);
+    _tft.drawCentreString("REESCANEAR", 81, 210, 2);
+
+    _tft.fillRoundRect(164, 202, 150, 32, 4, COL_RED);
+    _tft.setTextColor(COL_WHITE, COL_RED);
+    _tft.drawCentreString("CANCELAR", 239, 210, 2);
+}
+
+void UiManager::handleWifiScanTouch(uint16_t tx, uint16_t ty) {
+    // Botones inferiores
+    if (ty >= 198) {
+        if (tx < 160) {
+            showToast("Buscando redes WiFi...", COL_ACCENT);
+            _wifiScanCount = IgateManager::scanWifiNetworks(_wifiScanList, MAX_WIFI_SCAN);
+            _needsFullRedraw = true;
+        } else {
+            _showWifiScanModal = false;
+            _needsFullRedraw = true;
+        }
+        return;
+    }
+
+    // Selección de red de la lista (y=32..194)
+    if (ty >= 32 && ty < 194 && _wifiScanCount > 0) {
+        int idx = (ty - 32) / 27;
+        if (idx >= 0 && idx < (int)_wifiScanCount) {
+            AprsConfig& cfg = Aprs.config();
+            const WifiNetworkInfo& net = _wifiScanList[idx];
+            bool sameSsid = (strcmp(cfg.wifiSsid, net.ssid) == 0);
+            strlcpy(cfg.wifiSsid, net.ssid, sizeof(cfg.wifiSsid));
+            _showWifiScanModal = false;
+
+            if (!net.secured) {
+                cfg.wifiPass[0] = '\0';
+                Aprs.saveConfig();
+                bool igActive = (cfg.stationMode == STATION_MODE_FIXED_IGATE) || cfg.igateEnabled;
+                if (igActive) {
+                    showToast("Red abierta guardada! Conectando...", COL_GREEN);
+                    Igate.reconnectNow();
+                } else {
+                    showToast("Red WiFi abierta guardada!", COL_GREEN);
+                }
+                _needsFullRedraw = true;
+            } else {
+                Aprs.saveConfig();
+                _wifiReconnectAfterKb = true;
+                char titleBuf[36];
+                snprintf(titleBuf, sizeof(titleBuf), "CLAVE: %.22s", net.ssid);
+                openKeyboard(KB_CFG_WIFI_PASS, titleBuf, sameSsid ? cfg.wifiPass : "", 63);
+            }
+        }
     }
 }
 
@@ -1547,6 +1671,10 @@ void UiManager::handleTouch(uint16_t tx, uint16_t ty) {
     }
     if (_showCancelModal) {
         handleEmergCancelTouch(tx, ty);
+        return;
+    }
+    if (_showWifiScanModal) {
+        handleWifiScanTouch(tx, ty);
         return;
     }
     if (_kbTarget != KB_NONE) {
@@ -1904,9 +2032,14 @@ void UiManager::handleConfigTouch(uint16_t tx, uint16_t ty) {
 
     } else if (_cfgPage == 2) {
         // Página 3: WiFi e IGate APRS-IS
-        if (ty >= 55 && ty <= 88) {
-            if (tx < 176) {
+        if (ty >= 52 && ty <= 88) {
+            if (tx < 134) {
                 openKeyboard(KB_CFG_WIFI_SSID, "NOMBRE RED WIFI (SSID):", cfg.wifiSsid, 32);
+            } else if (tx <= 208) {
+                showToast("Buscando redes WiFi...", COL_ACCENT);
+                _wifiScanCount = IgateManager::scanWifiNetworks(_wifiScanList, MAX_WIFI_SCAN);
+                _showWifiScanModal = true;
+                _needsFullRedraw = true;
             } else {
                 openKeyboard(KB_CFG_WIFI_PASS, "CONTRASENA WIFI:", cfg.wifiPass, 63);
             }
@@ -1925,7 +2058,10 @@ void UiManager::handleConfigTouch(uint16_t tx, uint16_t ty) {
         if (ty >= 130 && ty <= 164) {
             if (tx < 154) {
                 cfg.igateEnabled = !cfg.igateEnabled;
-                if (cfg.igateEnabled) cfg.stationMode = STATION_MODE_FIXED_IGATE;
+                if (cfg.igateEnabled) {
+                    cfg.stationMode = STATION_MODE_FIXED_IGATE;
+                    cfg.autoBeacon = true;
+                }
             } else {
                 cfg.igateBeaconMode = (cfg.igateBeaconMode + 1) % 3;
             }

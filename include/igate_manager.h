@@ -14,6 +14,12 @@ enum IgateState : uint8_t {
     IGATE_ERROR         = 5
 };
 
+struct WifiNetworkInfo {
+    char ssid[33];
+    int8_t rssi;
+    bool secured;
+};
+
 class IgateManager {
 public:
     IgateManager();
@@ -52,6 +58,9 @@ public:
     // Fuerza reconexión tras cambiar parámetros
     void reconnectNow();
 
+    // Escaneo de redes WiFi 2.4 GHz (deduplicado y ordenado por señal RSSI)
+    static uint8_t scanWifiNetworks(WifiNetworkInfo* outList, uint8_t maxItems);
+
 private:
     WiFiClient _client;
     IgateState _state = IGATE_DISABLED;
@@ -60,6 +69,9 @@ private:
     uint32_t _lastTcpAttemptMs = 0;
     uint32_t _lastServerActivityMs = 0;
     uint32_t _lastKeepAliveTxMs = 0;
+    bool _pendingInitBeacon = false;
+    uint32_t _verifiedAtMs = 0;
+    uint32_t _lastAutoInitBeaconMs = 0;
 
     uint32_t _rfToIsCount = 0;
     uint32_t _isToRfCount = 0;

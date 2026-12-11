@@ -249,6 +249,16 @@ void IgateManager::update() {
         _lastKeepAliveTxMs = now;
         _client.print("# ESP32-CYD-APRS keepalive\r\n");
     }
+
+    // 5. Baliza inicial automática tras verificar login APRS-IS para figurar de inmediato en aprs.fi
+    if (_state == IGATE_VERIFIED && _pendingInitBeacon && (now - _verifiedAtMs >= 3000UL)) {
+        _pendingInitBeacon = false;
+        _lastAutoInitBeaconMs = now;
+        if (cfg.igateBeaconMode != IGATE_BCN_RF_ONLY) {
+            Serial.println(F("[IGATE] Enviando baliza inicial de presencia tras verificar APRS-IS..."));
+            Aprs.sendPositionBeacon(false);
+        }
+    }
 }
 
 void IgateManager::processServerLine(const char* line) {
@@ -259,6 +269,11 @@ void IgateManager::processServerLine(const char* line) {
         if (strstr(line, "logresp") != nullptr) {
             if (strstr(line, " verified") != nullptr) {
                 _state = IGATE_VERIFIED;
+                uint32_t now = millis();
+                _verifiedAtMs = now;
+                if (_lastAutoInitBeaconMs == 0 || (now - _lastAutoInitBeaconMs >= 120000UL)) {
+                    _pendingInitBeacon = true;
+                }
                 Serial.printf("[IGATE] Autenticacion APRS-IS VERIFICADA: %s\n", line);
             } else {
                 Serial.printf("[IGATE] Aviso Login APRS-IS (no verificado): %s\n", line);
@@ -360,5 +375,87 @@ bool IgateManager::sendRawLineToAprsIs(const char* tnc2Line) {
         _client.print("\r\n");
     }
     return true;
+}
+
+uint8_t IgateManager::scanWifiNetworks(WifiNetworkInfo* outList, uint8_t maxItems) {
+    if (!outList || maxItems == 0) return 0;
+
+    WRITE_PERI_REG(RTC_CNTL_BROWN_OUT_REG, 0);
+    wifi_mode_t curMode = WiFi.getMode();
+    if (curMode == WIFI_OFF) {
+        WiFi.mode(WIFI_STA);
+        WiFi.setTxPower(WIFI_POWER_15dBm);
+        delay(50);
+    } else if (curMode == WIFI_AP) {
+        WiFi.mode(WIFI_AP_STA);
+        WiFi.setTxPower(WIFI_POWER_15dBm);
+        delay(50);
+    }
+
+    // Si STA estaba intentando reconectar en segundo plano, detener intento para evitar error de escaneo
+    if (WiFi.status() != WL_CONNECTED) {
+        WiFi.disconnect(false);
+        delay(20);
+    }
+
+    int n = WiFi.scanNetworks(false, false, false, 200);
+    if (n <= 0) {
+        WiFi.scanDelete();
+        return 0;
+    }
+
+    uint8_t count = 0;
+    for (int i = 0; i < n; i++) {
+        String s = WiFi.SSID(i);
+        if (s.length() == 0) continue;
+        int8_t rssi = (int8_t)constrain(WiFi.RSSI(i), -120, 0);
+        bool secured = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+
+        // Deduplicar SSID conservando la señal más fuerte
+        bool dup = false;
+        for (uint8_t j = 0; j < count; j++) {
+            if (strcmp(outList[j].ssid, s.c_str()) == 0) {
+                if (rssi > outList[j].rssi) {
+                    outList[j].rssi = rssi;
+                    outList[j].secured = secured;
+                }
+                dup = true;
+                break;
+            }
+        }
+        if (dup) continue;
+
+        if (count < maxItems) {
+            strlcpy(outList[count].ssid, s.c_str(), sizeof(outList[count].ssid));
+            outList[count].rssi = rssi;
+            outList[count].secured = secured;
+            count++;
+        } else {
+            uint8_t minIdx = 0;
+            for (uint8_t j = 1; j < count; j++) {
+                if (outList[j].rssi < outList[minIdx].rssi) minIdx = j;
+            }
+            if (rssi > outList[minIdx].rssi) {
+                strlcpy(outList[minIdx].ssid, s.c_str(), sizeof(outList[minIdx].ssid));
+                outList[minIdx].rssi = rssi;
+                outList[minIdx].secured = secured;
+            }
+        }
+    }
+
+    // Ordenar por RSSI descendente (mejor señal primero)
+    for (uint8_t i = 0; i < count; i++) {
+        for (uint8_t j = i + 1; j < count; j++) {
+            if (outList[j].rssi > outList[i].rssi) {
+                WifiNetworkInfo tmp = outList[i];
+                outList[i] = outList[j];
+                outList[j] = tmp;
+            }
+        }
+    }
+
+    WiFi.scanDelete();
+    Serial.printf("[WIFI] Escaneo completado: %d redes detectadas, %u unicas\n", n, (unsigned)count);
+    return count;
 }
 

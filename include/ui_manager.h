@@ -5,6 +5,7 @@
 #include "config.h"
 #include "cst820_touch.h"
 #include "ax25_aprs.h"
+#include "igate_manager.h"
 
 enum UiTab : uint8_t {
     TAB_DASHBOARD = 0,
@@ -62,6 +63,13 @@ private:
     uint8_t _selectedEmergType = 0;
     bool _showCancelModal = false;
 
+    // Buscador táctil de redes WiFi
+    static const uint8_t MAX_WIFI_SCAN = 6;
+    bool _showWifiScanModal = false;
+    bool _wifiReconnectAfterKb = false;
+    WifiNetworkInfo _wifiScanList[MAX_WIFI_SCAN];
+    uint8_t _wifiScanCount = 0;
+
     // Estado de redacción de mensajes
     char _composeTo[12] = "LU4HNE-9";
     char _composeText[68] = "73 desde ESP32 CYD APRS!";
@@ -92,11 +100,13 @@ private:
     void drawStations(bool fullRedraw);
     void drawConfig(bool fullRedraw);
 
-    // Diálogos modales SOS / Cancelación
+    // Diálogos modales SOS / Cancelación / Buscador WiFi
     void drawEmergConfirmModal();
     void drawEmergCancelModal();
     void handleEmergConfirmTouch(uint16_t tx, uint16_t ty);
     void handleEmergCancelTouch(uint16_t tx, uint16_t ty);
+    void drawWifiScanModal();
+    void handleWifiScanTouch(uint16_t tx, uint16_t ty);
 
     // Teclado QWERTY en pantalla
     void openKeyboard(KeyboardTarget target, const char* title, const char* initialVal, uint8_t maxLen);

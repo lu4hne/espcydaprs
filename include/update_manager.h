@@ -71,6 +71,7 @@ private:
     void handleApiMessages();
     void handleApiSendMessage();
     void handleApiBeacon();
+    void handleApiWifiScan();
     void handleHttpSaveConfig();
     void handleHttpOtaFinish();
     void handleHttpOtaUpload();

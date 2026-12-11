@@ -543,6 +543,7 @@ void UpdateManager::setupWebRoutes() {
     _server.on("/api/messages", HTTP_GET, [this]() { handleApiMessages(); });
     _server.on("/api/send", HTTP_POST, [this]() { handleApiSendMessage(); });
     _server.on("/api/beacon", HTTP_POST, [this]() { handleApiBeacon(); });
+    _server.on("/api/wifi/scan", HTTP_GET, [this]() { handleApiWifiScan(); });
     _server.on("/save", HTTP_POST, [this]() { handleHttpSaveConfig(); });
     _server.on("/update", HTTP_POST,
                [this]() { handleHttpOtaFinish(); },
@@ -613,15 +614,20 @@ void UpdateManager::handleHttpRoot() {
     html += "<option value='5'" + String(c.sensorModel != SENSOR_BMP_BME280 ? " selected" : "") + ">Apagado</option>";
     html += "<option value='1'" + String(c.sensorModel == SENSOR_BMP_BME280 ? " selected" : "") + ">BME280 / BMP280 (I2C)</option></select></div></div>";
 
-    html += "<div class='row'><div><label>Intervalo Baliza (s):</label><input type='number' name='bcnInt' min='30' max='3600' value='" + String(c.beaconIntervalSec) + "'></div>";
-    html += "<div><label>Comentario APRS:</label><input name='comm' maxlength='42' value='" + String(c.comment) + "'></div></div>";
+    html += "<div class='row'><div><label>Baliza Automática:</label><select name='autoBcn'>";
+    html += "<option value='1'" + String(c.autoBeacon ? " selected" : "") + ">Activada (Periódica)</option>";
+    html += "<option value='0'" + String(!c.autoBeacon ? " selected" : "") + ">Desactivada (Solo manual)</option></select></div>";
+    html += "<div><label>Intervalo Baliza (s):</label><input type='number' name='bcnInt' min='30' max='3600' value='" + String(c.beaconIntervalSec) + "'></div></div>";
+    html += "<label>Comentario APRS:</label><input name='comm' maxlength='42' value='" + String(c.comment) + "'>";
 
     html += "<div class='row'><div><label>Latitud Fija (Sur -):</label><input name='lat' value='" + String(c.fixedLat, 5) + "'></div>";
     html += "<div><label>Longitud Fija (Oeste -):</label><input name='lon' value='" + String(c.fixedLon, 5) + "'></div></div>";
 
     html += "<h2 style='margin-top:18px;'>2. Red WiFi e IGate APRS-IS</h2>";
-    html += "<div class='row'><div><label>WiFi SSID:</label><input name='wssid' maxlength='32' value='" + String(c.wifiSsid) + "'></div>";
-    html += "<div><label>WiFi Clave:</label><input type='password' name='wpass' maxlength='64' value='" + String(c.wifiPass) + "'></div></div>";
+    html += "<button type='button' id='btnScan' onclick='scanWifi()' style='width:100%;padding:9px;border:1px solid #38bdf8;border-radius:7px;background:#0f172a;color:#38bdf8;font-weight:700;font-size:13px;cursor:pointer;margin-bottom:8px;'>🔍 Buscar Redes WiFi 2.4 GHz</button>";
+    html += "<div id='wlist' style='display:none;background:#0f172a;border:1px solid #3a506b;border-radius:7px;padding:6px;margin-bottom:8px;max-height:170px;overflow-y:auto;'></div>";
+    html += "<div class='row'><div><label>WiFi SSID:</label><input id='wssid' name='wssid' maxlength='32' value='" + String(c.wifiSsid) + "'></div>";
+    html += "<div><label>WiFi Clave <a href='#' onclick='var p=document.getElementById(\"wpass\");p.type=p.type===\"password\"?\"text\":\"password\";return false;' style='color:#38bdf8;text-decoration:none;font-weight:400;'>(ver)</a>:</label><input id='wpass' type='password' name='wpass' maxlength='64' value='" + String(c.wifiPass) + "'></div></div>";
 
     html += "<div class='row'><div><label>Servidor APRS-IS:</label><input name='isSrv' value='" + String(c.aprsIsServer) + "'></div>";
     html += "<div><label>Puerto APRS-IS:</label><input type='number' name='isPort' value='" + String(c.aprsIsPort) + "'></div></div>";
@@ -656,6 +662,25 @@ void UpdateManager::handleHttpRoot() {
     html += "<input type='file' name='update' accept='.bin' required>";
     html += "<button class='btn btn-ota' type='submit'>SUBIR Y ACTUALIZAR FIRMWARE AHORA</button></form>";
 
+    html += F("<script>"
+              "async function scanWifi(){"
+              "var b=document.getElementById('btnScan'),l=document.getElementById('wlist');"
+              "b.disabled=true;b.textContent='Escaneando redes...';l.style.display='block';l.textContent='Buscando...';"
+              "try{var r=await fetch('/api/wifi/scan'),d=await r.json();l.innerHTML='';"
+              "if(!d.nets||!d.nets.length){l.textContent='Sin redes 2.4 GHz detectadas.';}"
+              "else{d.nets.forEach(function(n){"
+              "var row=document.createElement('div');"
+              "row.style.cssText='display:flex;justify-content:space-between;padding:7px 8px;border-bottom:1px solid #1e293b;cursor:pointer;font-size:13px;';"
+              "var s=document.createElement('span');s.textContent=n.ssid;s.style.color='#f8fafc';"
+              "var m=document.createElement('span');m.textContent=(n.enc?'🔒 ':'🔓 ')+n.rssi+' dBm';m.style.color=n.rssi>=-65?'#4ade80':(n.rssi>=-78?'#facc15':'#fb923c');"
+              "row.appendChild(s);row.appendChild(m);"
+              "row.onclick=function(){var i=document.getElementById('wssid'),p=document.getElementById('wpass');"
+              "if(i.value!==n.ssid)p.value='';i.value=n.ssid;l.style.display='none';if(n.enc)p.focus();};"
+              "l.appendChild(row);});}}"
+              "catch(e){l.textContent='Error al escanear WiFi.';}"
+              "b.disabled=false;b.textContent='🔍 Buscar Redes WiFi 2.4 GHz';}"
+              "</script>");
+
     html += "</div></body></html>";
     _server.send(200, "text/html", html);
 }
@@ -674,9 +699,14 @@ void UpdateManager::handleHttpSaveConfig() {
         uint8_t p = (uint8_t)_server.arg("txPin").toInt();
         if (p == 27 || p == 21 || p == 4 || p == 17 || p == 26) c.txAudioPin = p;
     }
+    uint8_t prevMode = c.stationMode;
+    bool switchedToIgate = false;
     if (_server.hasArg("mode")) {
         uint8_t newMode = (uint8_t)_server.arg("mode").toInt();
-        Aprs.applyStationMode((StationMode)newMode);
+        if (newMode != prevMode) {
+            Aprs.applyStationMode((StationMode)newMode);
+            if (newMode == STATION_MODE_FIXED_IGATE) switchedToIgate = true;
+        }
     }
     if (_server.hasArg("call")) {
         String call = _server.arg("call");
@@ -694,9 +724,20 @@ void UpdateManager::handleHttpSaveConfig() {
     if (c.posMode == POS_MODE_GPS) {
         c.sensorModel = SENSOR_DISABLED;
     }
+    if (!switchedToIgate && _server.hasArg("autoBcn")) {
+        c.autoBeacon = (_server.arg("autoBcn").toInt() == 1);
+    }
     if (_server.hasArg("bcnInt")) c.beaconIntervalSec = (uint16_t)constrain(_server.arg("bcnInt").toInt(), 30, 3600);
-    if (_server.hasArg("lat")) c.fixedLat = _server.arg("lat").toDouble();
-    if (_server.hasArg("lon")) c.fixedLon = _server.arg("lon").toDouble();
+    if (_server.hasArg("lat")) {
+        String sLat = _server.arg("lat");
+        sLat.replace(',', '.');
+        c.fixedLat = sLat.toDouble();
+    }
+    if (_server.hasArg("lon")) {
+        String sLon = _server.arg("lon");
+        sLon.replace(',', '.');
+        c.fixedLon = sLon.toDouble();
+    }
     if (_server.hasArg("comm")) strlcpy(c.comment, _server.arg("comm").c_str(), sizeof(c.comment));
     if (_server.hasArg("wssid")) strlcpy(c.wifiSsid, _server.arg("wssid").c_str(), sizeof(c.wifiSsid));
     if (_server.hasArg("wpass")) strlcpy(c.wifiPass, _server.arg("wpass").c_str(), sizeof(c.wifiPass));
@@ -937,6 +978,24 @@ void UpdateManager::handleApiBeacon() {
     bool ok = Aprs.sendPositionBeacon(false);
     Ui.requestRedraw();
     _server.send(ok ? 200 : 500, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+}
+
+void UpdateManager::handleApiWifiScan() {
+    WifiNetworkInfo nets[10];
+    uint8_t cnt = IgateManager::scanWifiNetworks(nets, 10);
+
+    JsonDocument doc;
+    JsonArray arr = doc["nets"].to<JsonArray>();
+    for (uint8_t i = 0; i < cnt; i++) {
+        JsonObject o = arr.add<JsonObject>();
+        o["ssid"] = nets[i].ssid;
+        o["rssi"] = nets[i].rssi;
+        o["enc"]  = nets[i].secured;
+    }
+
+    String out;
+    serializeJson(doc, out);
+    _server.send(200, "application/json", out);
 }
 
 void UpdateManager::handleHttpOtaFinish() {

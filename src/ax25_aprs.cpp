@@ -300,6 +300,7 @@ void AprsEngine::applyStationMode(StationMode mode) {
         // Modo Estación Fija + IGate APRS-IS
         _cfg.igateEnabled = true;
         _cfg.posMode = POS_MODE_FIXED;
+        _cfg.autoBeacon = true;
         _cfg.symbolTable = 'I';
         _cfg.symbolCode  = '&'; // Símbolo oficial APRS IGate (I&)
         _cfg.ssid = 10;         // -10 SSID estándar de IGate
