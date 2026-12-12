@@ -245,10 +245,10 @@ void UiManager::update() {
         return;
     }
 
-    // 4. Actualización periódica ligera (cada 200 ms) sin parpadeo
+    // 4. Actualización periódica ligera (cada 200 ms) sin parpadeo (solo redibuja campos que cambiaron)
     if (millis() - _lastDynamicUpdateMs >= 200) {
         _lastDynamicUpdateMs = millis();
-        drawTopBar();
+        drawTopBar(false);
         if (_currentTab == TAB_DASHBOARD) {
             drawDashboard(false);
         } else if (_currentTab == TAB_MONITOR && _showMonitorDiag) {
@@ -274,76 +274,119 @@ void UiManager::update() {
     }
 }
 
-void UiManager::drawTopBar() {
+void UiManager::drawTopBar(bool forceRedraw) {
+    static bool     s_prevEmerg = false;
+    static char     s_prevCall[16] = "";
+    static uint8_t  s_prevRole = 255;
+    static char     s_prevPos[20] = "";
+    static uint8_t  s_prevRf = 255;
+
     AprsConfig& cfg = Aprs.config();
-    if (Aprs.isEmergencyActive()) {
-        _tft.fillRect(0, 0, 320, 22, COL_RED);
-        _tft.drawFastHLine(0, 22, 320, COL_WHITE);
-        _tft.setTextColor(COL_WHITE, COL_RED);
-        _tft.drawCentreString("*** SOS EMERGENCIA ACTIVA ***", 160, 3, 2);
+    bool emerg = Aprs.isEmergencyActive();
+
+    if (emerg) {
+        if (forceRedraw || !s_prevEmerg) {
+            _tft.fillRect(0, 0, 320, 22, COL_RED);
+            _tft.drawFastHLine(0, 22, 320, COL_WHITE);
+            _tft.setTextColor(COL_WHITE, COL_RED);
+            _tft.drawCentreString("*** SOS EMERGENCIA ACTIVA ***", 160, 3, 2);
+            s_prevEmerg = true;
+            s_prevCall[0] = '\0';
+            s_prevRole = 255;
+            s_prevPos[0] = '\0';
+            s_prevRf = 255;
+        }
         return;
     }
-    _tft.fillRect(0, 0, 320, 22, COL_HEADER);
-    _tft.drawFastHLine(0, 22, 320, COL_BORDER);
 
-    // Indicativo propio
+    if (forceRedraw || s_prevEmerg) {
+        _tft.fillRect(0, 0, 320, 22, COL_HEADER);
+        _tft.drawFastHLine(0, 22, 320, COL_BORDER);
+        s_prevEmerg = false;
+        s_prevCall[0] = '\0';
+        s_prevRole = 255;
+        s_prevPos[0] = '\0';
+        s_prevRf = 255;
+    }
+
+    // 1. Indicativo propio
     char myCall[16];
     if (cfg.ssid > 0) snprintf(myCall, sizeof(myCall), "%s-%u", cfg.callsign, cfg.ssid);
     else snprintf(myCall, sizeof(myCall), "%s", cfg.callsign);
 
-    _tft.setTextColor(COL_YELLOW, COL_HEADER);
-    _tft.drawString(myCall, 6, 3, 2);
-
-    // Rol activo: TRK (Tracker) / IGATE (Estación Fija + IGate) / FIJA (Base RF)
-    if (cfg.stationMode == STATION_MODE_FIXED_IGATE || cfg.igateEnabled) {
-        if (Igate.isAprsIsVerified()) {
-            _tft.setTextColor(COL_GREEN, COL_HEADER);
-            _tft.drawString("IG:ON", 88, 3, 2);
-        } else if (Igate.isWifiConnected()) {
-            _tft.setTextColor(COL_ACCENT, COL_HEADER);
-            _tft.drawString("IG:TCP", 88, 3, 2);
-        } else {
-            _tft.setTextColor(COL_ORANGE, COL_HEADER);
-            _tft.drawString("IG:WIFI", 88, 3, 2);
-        }
-    } else if (cfg.stationMode == STATION_MODE_TRACKER) {
-        _tft.setTextColor(COL_ACCENT, COL_HEADER);
-        _tft.drawString("TRACK", 88, 3, 2);
-    } else {
-        _tft.setTextColor(COL_ACCENT, COL_HEADER);
-        _tft.drawString("FIJA", 88, 3, 2);
+    if (strcmp(myCall, s_prevCall) != 0) {
+        strlcpy(s_prevCall, myCall, sizeof(s_prevCall));
+        _tft.fillRect(4, 2, 82, 18, COL_HEADER);
+        _tft.setTextColor(COL_YELLOW, COL_HEADER);
+        _tft.drawString(myCall, 6, 3, 2);
     }
 
-    // Estado de Posición (FIJA o GPS)
+    // 2. Rol activo: IG:ON / IG:TCP / IG:WIFI / TRACK / FIJA
+    uint8_t roleCode = 0;
+    const char* roleTxt = "FIJA";
+    uint16_t roleCol = COL_ACCENT;
+    if (cfg.stationMode == STATION_MODE_FIXED_IGATE || cfg.igateEnabled) {
+        if (Igate.isAprsIsVerified()) {
+            roleCode = 1; roleTxt = "IG:ON"; roleCol = COL_GREEN;
+        } else if (Igate.isWifiConnected()) {
+            roleCode = 2; roleTxt = "IG:TCP"; roleCol = COL_ACCENT;
+        } else {
+            roleCode = 3; roleTxt = "IG:WIFI"; roleCol = COL_ORANGE;
+        }
+    } else if (cfg.stationMode == STATION_MODE_TRACKER) {
+        roleCode = 4; roleTxt = "TRACK"; roleCol = COL_ACCENT;
+    } else {
+        roleCode = 5; roleTxt = "FIJA"; roleCol = COL_ACCENT;
+    }
+
+    if (roleCode != s_prevRole) {
+        s_prevRole = roleCode;
+        _tft.fillRect(86, 2, 58, 18, COL_HEADER);
+        _tft.setTextColor(roleCol, COL_HEADER);
+        _tft.drawString(roleTxt, 88, 3, 2);
+    }
+
+    // 3. Estado de Posición (FIJA o GPS)
     char posBadge[20];
+    uint16_t posCol = COL_MUTED;
     if (cfg.posMode == POS_MODE_FIXED) {
         snprintf(posBadge, sizeof(posBadge), "POS:FIJA");
-        _tft.setTextColor(COL_MUTED, COL_HEADER);
+        posCol = COL_MUTED;
     } else {
         const GpsState& gps = Aprs.getGpsState();
         if (gps.validFix) {
             snprintf(posBadge, sizeof(posBadge), "GPS:%uSAT", gps.satellites);
-            _tft.setTextColor(COL_GREEN, COL_HEADER);
+            posCol = COL_GREEN;
         } else {
             snprintf(posBadge, sizeof(posBadge), "GPS:BUSC");
-            _tft.setTextColor(COL_ORANGE, COL_HEADER);
+            posCol = COL_ORANGE;
         }
     }
-    _tft.drawString(posBadge, 146, 3, 2);
 
-    // Estado TX / RX / IDLE a la derecha
-    if (Modem.isTransmitting()) {
-        _tft.fillRoundRect(236, 2, 78, 18, 3, COL_RED);
-        _tft.setTextColor(COL_WHITE, COL_RED);
-        _tft.drawCentreString("TX 1200", 275, 3, 2);
-    } else if (Modem.isCarrierDetected()) {
-        _tft.fillRoundRect(236, 2, 78, 18, 3, COL_GREEN);
-        _tft.setTextColor(COL_BG, COL_GREEN);
-        _tft.drawCentreString("RX DCD", 275, 3, 2);
-    } else {
-        _tft.fillRoundRect(236, 2, 78, 18, 3, COL_CARD);
-        _tft.setTextColor(COL_MUTED, COL_CARD);
-        _tft.drawCentreString("RX 1200", 275, 3, 2);
+    if (strcmp(posBadge, s_prevPos) != 0) {
+        strlcpy(s_prevPos, posBadge, sizeof(s_prevPos));
+        _tft.fillRect(144, 2, 90, 18, COL_HEADER);
+        _tft.setTextColor(posCol, COL_HEADER);
+        _tft.drawString(posBadge, 146, 3, 2);
+    }
+
+    // 4. Estado TX / RX DCD / RX 1200 a la derecha (solo redibuja si cambia de estado)
+    uint8_t rfState = Modem.isTransmitting() ? 2 : (Modem.isCarrierDetected() ? 1 : 0);
+    if (rfState != s_prevRf) {
+        s_prevRf = rfState;
+        if (rfState == 2) {
+            _tft.fillRoundRect(236, 2, 78, 18, 3, COL_RED);
+            _tft.setTextColor(COL_WHITE, COL_RED);
+            _tft.drawCentreString("TX 1200", 275, 3, 2);
+        } else if (rfState == 1) {
+            _tft.fillRoundRect(236, 2, 78, 18, 3, COL_GREEN);
+            _tft.setTextColor(COL_BG, COL_GREEN);
+            _tft.drawCentreString("RX DCD", 275, 3, 2);
+        } else {
+            _tft.fillRoundRect(236, 2, 78, 18, 3, COL_CARD);
+            _tft.setTextColor(COL_MUTED, COL_CARD);
+            _tft.drawCentreString("RX 1200", 275, 3, 2);
+        }
     }
 }
 
@@ -446,10 +489,37 @@ void UiManager::drawDashboard(bool fullRedraw) {
         return;
     }
 
+    // Caché local de campos dinámicos del Dashboard para redibujar SOLO lo que cambió (cero parpadeo)
+    static bool     s_prevAutoOn = false;
+    static uint32_t s_prevAutoSec = 0xFFFFFFFF;
+    static char     s_prevLine2[38] = "";
+    static char     s_prevLine3[36] = "";
+    static uint32_t s_prevTx = 0xFFFFFFFF;
+    static uint32_t s_prevRx = 0xFFFFFFFF;
+    static uint32_t s_prevIgEst = 0xFFFFFFFF;
+    static uint8_t  s_prevAudioPct = 255;
+    static int      s_prevPktCount = -1;
+    static uint32_t s_prevPktRev = 0xFFFFFFFF;
+
     if (fullRedraw) {
+        s_prevAutoSec = 0xFFFFFFFF;
+        s_prevLine2[0] = '\0';
+        s_prevLine3[0] = '\0';
+        s_prevTx = 0xFFFFFFFF;
+        s_prevRx = 0xFFFFFFFF;
+        s_prevIgEst = 0xFFFFFFFF;
+        s_prevAudioPct = 255;
+        s_prevPktCount = -1;
+        s_prevPktRev = 0xFFFFFFFF;
+
         // Tarjeta 1: Modo, Coordenadas y Estado de Estación / IGate
         _tft.fillRoundRect(6, 28, 198, 66, 4, COL_CARD);
         _tft.drawRoundRect(6, 28, 198, 66, 4, COL_BORDER);
+        const char* modeTitle = (cfg.stationMode == STATION_MODE_FIXED_IGATE) ? "MODO: FIJA + IGATE" :
+                                (cfg.stationMode == STATION_MODE_TRACKER)     ? "MODO: TRACKER RF" :
+                                                                                "MODO: FIJA SOLO RF";
+        _tft.setTextColor(COL_YELLOW, COL_CARD);
+        _tft.drawString(modeTitle, 12, 32, 2);
 
         // Tarjeta 2: Contadores TX / RX / IGate
         _tft.fillRoundRect(210, 28, 104, 66, 4, COL_CARD);
@@ -460,6 +530,7 @@ void UiManager::drawDashboard(bool fullRedraw) {
         _tft.drawRoundRect(6, 98, 308, 28, 4, COL_BORDER);
         _tft.setTextColor(COL_MUTED, COL_CARD);
         _tft.drawString("AUDIO RX:", 12, 104, 2);
+        _tft.drawRect(81, 104, 188, 16, COL_BORDER);
 
         // Tarjeta 4: Último paquete decodificado
         _tft.fillRoundRect(6, 130, 308, 42, 4, COL_CARD);
@@ -492,137 +563,182 @@ void UiManager::drawDashboard(bool fullRedraw) {
         }
     }
 
-    // Botón AUTO BCN (puede cambiar de estado dinámicamente)
-    if (cfg.stationMode == STATION_MODE_TRACKER) {
-        uint16_t autoBg = cfg.autoBeacon ? COL_ORANGE : COL_HEADER;
-        _tft.fillRoundRect(160, 176, 74, 31, 4, autoBg);
-        _tft.drawRoundRect(160, 176, 74, 31, 4, COL_BORDER);
-        _tft.setTextColor(cfg.autoBeacon ? COL_BG : COL_WHITE, autoBg);
-        if (cfg.autoBeacon) {
-            char bcnBuf[12];
-            snprintf(bcnBuf, sizeof(bcnBuf), "A:%lus", (unsigned long)Aprs.getSecondsUntilNextBeacon());
-            _tft.drawCentreString(bcnBuf, 197, 184, 2);
+    // 1. Botón AUTO BCN (solo redibuja si cambia estado ON/OFF o el segundo restante)
+    uint32_t autoSecNow = cfg.autoBeacon ? (uint32_t)Aprs.getSecondsUntilNextBeacon() : 0xFFFFFFFE;
+    if (fullRedraw || cfg.autoBeacon != s_prevAutoOn || autoSecNow != s_prevAutoSec) {
+        s_prevAutoOn = cfg.autoBeacon;
+        s_prevAutoSec = autoSecNow;
+        if (cfg.stationMode == STATION_MODE_TRACKER) {
+            uint16_t autoBg = cfg.autoBeacon ? COL_ORANGE : COL_HEADER;
+            _tft.fillRoundRect(160, 176, 74, 31, 4, autoBg);
+            _tft.drawRoundRect(160, 176, 74, 31, 4, COL_BORDER);
+            _tft.setTextColor(cfg.autoBeacon ? COL_BG : COL_WHITE, autoBg);
+            if (cfg.autoBeacon) {
+                char bcnBuf[12];
+                snprintf(bcnBuf, sizeof(bcnBuf), "A:%lus", (unsigned long)autoSecNow);
+                _tft.drawCentreString(bcnBuf, 197, 184, 2);
+            } else {
+                _tft.drawCentreString("AUTO:OFF", 197, 184, 2);
+            }
         } else {
-            _tft.drawCentreString("AUTO:OFF", 197, 184, 2);
-        }
-    } else {
-        uint16_t autoBg = cfg.autoBeacon ? COL_ORANGE : COL_HEADER;
-        _tft.fillRoundRect(224, 176, 90, 31, 4, autoBg);
-        _tft.drawRoundRect(224, 176, 90, 31, 4, COL_BORDER);
-        _tft.setTextColor(cfg.autoBeacon ? COL_BG : COL_WHITE, autoBg);
-        if (cfg.autoBeacon) {
-            char bcnBuf[16];
-            snprintf(bcnBuf, sizeof(bcnBuf), "AUTO %lus", (unsigned long)Aprs.getSecondsUntilNextBeacon());
-            _tft.drawCentreString(bcnBuf, 269, 184, 2);
-        } else {
-            _tft.drawCentreString("AUTO: OFF", 269, 184, 2);
+            uint16_t autoBg = cfg.autoBeacon ? COL_ORANGE : COL_HEADER;
+            _tft.fillRoundRect(224, 176, 90, 31, 4, autoBg);
+            _tft.drawRoundRect(224, 176, 90, 31, 4, COL_BORDER);
+            _tft.setTextColor(cfg.autoBeacon ? COL_BG : COL_WHITE, autoBg);
+            if (cfg.autoBeacon) {
+                char bcnBuf[16];
+                snprintf(bcnBuf, sizeof(bcnBuf), "AUTO %lus", (unsigned long)autoSecNow);
+                _tft.drawCentreString(bcnBuf, 269, 184, 2);
+            } else {
+                _tft.drawCentreString("AUTO: OFF", 269, 184, 2);
+            }
         }
     }
 
-    // Datos de posición y modo en Tarjeta 1 (Tocar Tarjeta 1 cambia rápido Tracker <-> Fija+IGate)
-    const char* modeTitle = (cfg.stationMode == STATION_MODE_FIXED_IGATE) ? "MODO: FIJA + IGATE" :
-                            (cfg.stationMode == STATION_MODE_TRACKER)     ? "MODO: TRACKER RF" :
-                                                                            "MODO: FIJA SOLO RF";
-    _tft.setTextColor(COL_YELLOW, COL_CARD);
-    _tft.drawString(modeTitle, 12, 32, 2);
-
-    char latLonBuf[36];
+    // 2. Línea 2 de Tarjeta 1 (WX o Coordenadas) - solo si cambia el texto
+    char latLonBuf[38];
+    uint16_t line2Col = COL_WHITE;
     if (Sensors.isConnected()) {
         const SensorReading& sr = Sensors.reading();
         if (sr.hasHumidity && sr.hasPressure) {
-            snprintf(latLonBuf, sizeof(latLonBuf), "WX: %.1fC %.0f%% %.0fhPa    ", sr.temperatureC, sr.humidityPct, sr.pressureHpa);
+            snprintf(latLonBuf, sizeof(latLonBuf), "WX: %.1fC %.0f%% %.0fhPa", sr.temperatureC, sr.humidityPct, sr.pressureHpa);
         } else if (sr.hasPressure) {
-            snprintf(latLonBuf, sizeof(latLonBuf), "WX: %.1fC | %.1f hPa    ", sr.temperatureC, sr.pressureHpa);
+            snprintf(latLonBuf, sizeof(latLonBuf), "WX: %.1fC | %.1f hPa", sr.temperatureC, sr.pressureHpa);
         } else {
-            snprintf(latLonBuf, sizeof(latLonBuf), "WX: %.1fC | Hum: %.0f%%    ", sr.temperatureC, sr.humidityPct);
+            snprintf(latLonBuf, sizeof(latLonBuf), "WX: %.1fC | Hum: %.0f%%", sr.temperatureC, sr.humidityPct);
         }
-        _tft.setTextColor(COL_ACCENT, COL_CARD);
+        line2Col = COL_ACCENT;
     } else {
         snprintf(latLonBuf, sizeof(latLonBuf), "%.4f, %.4f (%dm)",
                  Aprs.getCurrentLat(), Aprs.getCurrentLon(), Aprs.getCurrentAlt());
-        _tft.setTextColor(COL_WHITE, COL_CARD);
+        line2Col = COL_WHITE;
     }
-    _tft.drawString(latLonBuf, 12, 51, 2);
+    if (strcmp(latLonBuf, s_prevLine2) != 0) {
+        strlcpy(s_prevLine2, latLonBuf, sizeof(s_prevLine2));
+        _tft.fillRect(10, 50, 188, 18, COL_CARD);
+        _tft.setTextColor(line2Col, COL_CARD);
+        _tft.drawString(latLonBuf, 12, 51, 2);
+    }
 
-    char line3Buf[34];
+    // 3. Línea 3 de Tarjeta 1 (Estado IGate o Pines Radio) - solo si cambia el texto
+    char line3Buf[36];
+    uint16_t line3Col = COL_ACCENT;
     if (cfg.stationMode == STATION_MODE_FIXED_IGATE || cfg.igateEnabled) {
         if (Igate.isAprsIsVerified()) {
             snprintf(line3Buf, sizeof(line3Buf), "APRS-IS OK (%s)", Igate.getLocalIpString().c_str());
-            _tft.setTextColor(COL_GREEN, COL_CARD);
+            line3Col = COL_GREEN;
         } else {
             snprintf(line3Buf, sizeof(line3Buf), "IS: %s", Igate.getStateText());
-            _tft.setTextColor(COL_ORANGE, COL_CARD);
+            line3Col = COL_ORANGE;
         }
     } else {
         snprintf(line3Buf, sizeof(line3Buf), "TX:IO%u RX:35 PTT:22 [%s]",
                  cfg.txAudioPin,
                  cfg.radioType == RADIO_BAOFENG ? "BFG" : "YSU");
-        _tft.setTextColor(COL_ACCENT, COL_CARD);
+        line3Col = COL_ACCENT;
     }
-    _tft.fillRect(10, 70, 188, 18, COL_CARD);
-    _tft.drawString(line3Buf, 12, 71, 2);
-
-    // Contadores TX / RX / IGate en Tarjeta 2
-    char countBuf[24];
-    snprintf(countBuf, sizeof(countBuf), "TX: %lu", (unsigned long)Modem.getTxPacketCount());
-    _tft.setTextColor(COL_ORANGE, COL_CARD);
-    _tft.drawString(countBuf, 218, 33, 2);
-
-    snprintf(countBuf, sizeof(countBuf), "RX: %lu", (unsigned long)Modem.getRxPacketCount());
-    _tft.setTextColor(COL_GREEN, COL_CARD);
-    _tft.drawString(countBuf, 218, 52, 2);
-
-    if (cfg.stationMode == STATION_MODE_FIXED_IGATE || cfg.igateEnabled) {
-        snprintf(countBuf, sizeof(countBuf), "IG: %lu", (unsigned long)Igate.getRfToIsCount());
-        _tft.setTextColor(COL_ACCENT, COL_CARD);
-    } else {
-        snprintf(countBuf, sizeof(countBuf), "Est: %d", Aprs.getStationCount());
-        _tft.setTextColor(COL_WHITE, COL_CARD);
+    if (strcmp(line3Buf, s_prevLine3) != 0) {
+        strlcpy(s_prevLine3, line3Buf, sizeof(s_prevLine3));
+        _tft.fillRect(10, 70, 188, 18, COL_CARD);
+        _tft.setTextColor(line3Col, COL_CARD);
+        _tft.drawString(line3Buf, 12, 71, 2);
     }
-    _tft.fillRect(216, 70, 92, 18, COL_CARD);
-    _tft.drawString(countBuf, 218, 71, 2);
 
-    // Barra de nivel de Audio RX (Vúmetro para ajustar volumen del Baofeng/Yaesu)
-    uint8_t audioPct = Modem.getRxAudioLevel();
-    int barMaxW = 186;
-    int barFill = (audioPct * barMaxW) / 100;
-    uint16_t barCol = (audioPct < 15) ? COL_MUTED :
-                      (audioPct <= 80) ? COL_GREEN : COL_RED;
-    _tft.fillRect(82, 105, barFill, 14, barCol);
-    _tft.fillRect(82 + barFill, 105, barMaxW - barFill, 14, COL_BG);
-    _tft.drawRect(81, 104, barMaxW + 2, 16, COL_BORDER);
-
-    char pctStr[10];
-    snprintf(pctStr, sizeof(pctStr), "%3u%%", audioPct);
-    _tft.setTextColor(COL_WHITE, COL_CARD);
-    _tft.drawString(pctStr, 274, 104, 2);
-
-    // Último paquete recibido en Tarjeta 4 (pantalla principal siempre limpia)
-    if (Aprs.getPacketLogCount() > 0) {
-        const DecodedPacket& last = Aprs.getPacketLog(0);
-        char hdr[48];
-        const char* igTag = last.gatedToIs ? " [->IS]" : "";
-        if (last.hasPosition) {
-            snprintf(hdr, sizeof(hdr), "%s -> %.1fkm (%d%s)%s  ",
-                     last.srcCall, last.distanceKm, last.bearingDeg,
-                     AprsEngine::bearingToCardinal(last.bearingDeg), igTag);
+    // 4. Contadores TX / RX / IGate en Tarjeta 2 (solo si cambia cada contador; formato compacto k/M >= 10000)
+    auto formatCompactCount = [](char* out, size_t sz, const char* prefix, uint32_t val) {
+        if (val >= 1000000UL) {
+            snprintf(out, sz, "%s%.1fM", prefix, val / 1000000.0f);
+        } else if (val >= 10000UL) {
+            snprintf(out, sz, "%s%.1fk", prefix, val / 1000.0f);
         } else {
-            snprintf(hdr, sizeof(hdr), "%s > %s%s     ",
-                     last.srcCall, last.dstCall, igTag);
+            snprintf(out, sz, "%s%lu", prefix, (unsigned long)val);
         }
-        _tft.fillRect(10, 132, 300, 18, COL_CARD);
-        _tft.setTextColor(COL_YELLOW, COL_CARD);
-        _tft.drawString(hdr, 12, 134, 2);
+    };
 
-        char bodyShort[44];
-        strlcpy(bodyShort, last.comment, sizeof(bodyShort));
-        _tft.fillRect(10, 151, 300, 17, COL_CARD);
+    char countBuf[24];
+    uint32_t txNow = Modem.getTxPacketCount();
+    if (txNow != s_prevTx) {
+        s_prevTx = txNow;
+        formatCompactCount(countBuf, sizeof(countBuf), "TX: ", txNow);
+        _tft.fillRect(216, 32, 94, 17, COL_CARD);
+        _tft.setTextColor(COL_ORANGE, COL_CARD);
+        _tft.drawString(countBuf, 218, 33, 2);
+    }
+
+    uint32_t rxNow = Modem.getRxPacketCount();
+    if (rxNow != s_prevRx) {
+        s_prevRx = rxNow;
+        formatCompactCount(countBuf, sizeof(countBuf), "RX: ", rxNow);
+        _tft.fillRect(216, 51, 94, 17, COL_CARD);
+        _tft.setTextColor(COL_GREEN, COL_CARD);
+        _tft.drawString(countBuf, 218, 52, 2);
+    }
+
+    bool showIg = (cfg.stationMode == STATION_MODE_FIXED_IGATE || cfg.igateEnabled);
+    uint32_t igEstNow = showIg ? Igate.getRfToIsCount() : (uint32_t)Aprs.getStationCount();
+    if (igEstNow != s_prevIgEst) {
+        s_prevIgEst = igEstNow;
+        if (showIg) {
+            formatCompactCount(countBuf, sizeof(countBuf), "IG: ", igEstNow);
+            _tft.setTextColor(COL_ACCENT, COL_CARD);
+        } else {
+            formatCompactCount(countBuf, sizeof(countBuf), "Est: ", igEstNow);
+            _tft.setTextColor(COL_WHITE, COL_CARD);
+        }
+        _tft.fillRect(216, 70, 94, 18, COL_CARD);
+        _tft.drawString(countBuf, 218, 71, 2);
+    }
+
+    // 5. Barra de nivel de Audio RX (solo redibuja si cambia el porcentaje)
+    uint8_t audioPct = Modem.getRxAudioLevel();
+    if (audioPct != s_prevAudioPct) {
+        s_prevAudioPct = audioPct;
+        int barMaxW = 186;
+        int barFill = (audioPct * barMaxW) / 100;
+        uint16_t barCol = (audioPct < 15) ? COL_MUTED :
+                          (audioPct <= 80) ? COL_GREEN : COL_RED;
+        if (barFill > 0) _tft.fillRect(82, 105, barFill, 14, barCol);
+        if (barFill < barMaxW) _tft.fillRect(82 + barFill, 105, barMaxW - barFill, 14, COL_BG);
+
+        char pctStr[10];
+        snprintf(pctStr, sizeof(pctStr), "%3u%%", audioPct);
         _tft.setTextColor(COL_WHITE, COL_CARD);
-        _tft.drawString(bodyShort, 12, 152, 2);
-    } else {
-        _tft.setTextColor(COL_MUTED, COL_CARD);
-        _tft.drawString("Esperando paquetes AFSK 1200 bps...", 12, 136, 2);
-        _tft.drawString("Toca MODO arriba para Tracker o Fija+IGate", 12, 152, 2);
+        _tft.drawString(pctStr, 274, 104, 2);
+    }
+
+    // 6. Último paquete recibido en Tarjeta 4 (solo redibuja cuando llega un paquete nuevo)
+    int pktCountNow = Aprs.getPacketLogCount();
+    uint32_t revNow = Aprs.getUiRevision();
+    if (pktCountNow != s_prevPktCount || revNow != s_prevPktRev) {
+        s_prevPktCount = pktCountNow;
+        s_prevPktRev = revNow;
+        if (pktCountNow > 0) {
+            const DecodedPacket& last = Aprs.getPacketLog(0);
+            char hdr[48];
+            const char* igTag = last.gatedToIs ? " [->IS]" : "";
+            if (last.hasPosition) {
+                snprintf(hdr, sizeof(hdr), "%s -> %.1fkm (%d%s)%s",
+                         last.srcCall, last.distanceKm, last.bearingDeg,
+                         AprsEngine::bearingToCardinal(last.bearingDeg), igTag);
+            } else {
+                snprintf(hdr, sizeof(hdr), "%s > %s%s",
+                         last.srcCall, last.dstCall, igTag);
+            }
+            _tft.fillRect(10, 132, 300, 18, COL_CARD);
+            _tft.setTextColor(COL_YELLOW, COL_CARD);
+            _tft.drawString(hdr, 12, 134, 2);
+
+            char bodyShort[44];
+            strlcpy(bodyShort, last.comment, sizeof(bodyShort));
+            _tft.fillRect(10, 151, 300, 17, COL_CARD);
+            _tft.setTextColor(COL_WHITE, COL_CARD);
+            _tft.drawString(bodyShort, 12, 152, 2);
+        } else {
+            _tft.fillRect(10, 132, 300, 36, COL_CARD);
+            _tft.setTextColor(COL_MUTED, COL_CARD);
+            _tft.drawString("Esperando paquetes AFSK 1200 bps...", 12, 136, 2);
+            _tft.drawString("Toca MODO arriba para Tracker o Fija+IGate", 12, 152, 2);
+        }
     }
 }
 

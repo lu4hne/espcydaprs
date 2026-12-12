@@ -89,7 +89,7 @@ private:
     uint32_t _lastDrawnIgCount = 0xFFFFFFFF;
     uint32_t _lastDrawnUiRev   = 0xFFFFFFFF;
 
-    void drawTopBar();
+    void drawTopBar(bool forceRedraw = true);
     void drawBottomTabs();
     void drawCurrentTab(bool fullRedraw);
 
