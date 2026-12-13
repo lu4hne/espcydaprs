@@ -794,11 +794,14 @@ static const char CYD_CHAT_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
   .meta{font-size:11px;color:#94a3b8;margin-bottom:3px;display:flex;justify-content:space-between;gap:10px}
   .meta .call{font-weight:700;color:#5bc0be}
   .msg.out .meta .call{color:#5eead4}
-  .foot{font-size:10.5px;margin-top:4px;display:flex;justify-content:flex-end;gap:6px;color:#94a3b8}
+  .foot{font-size:10.5px;margin-top:5px;display:flex;justify-content:flex-end;align-items:center;gap:6px;color:#94a3b8}
   .st-ok{color:#4ade80;font-weight:700}
   .st-wait{color:#facc15}
   .st-fail{color:#f87171;font-weight:700}
   .via{background:#0b132b;border:1px solid #334155;border-radius:4px;padding:0 4px;font-size:10px;color:#cbd5e1}
+  .copy-btn{margin-right:auto;background:#0b132b;color:#cbd5e1;border:1px solid #334155;border-radius:5px;padding:2px 7px;font-size:10.5px;font-weight:600;cursor:pointer}
+  .copy-btn:active{background:#38bdf8;color:#082f49}
+  .mtxt{user-select:text;-webkit-user-select:text}
   form{background:#1c2541;border-top:1px solid #3a506b;padding:10px;display:flex;gap:6px;align-items:center}
   input{background:#0f172a;color:#fff;border:1px solid #475569;border-radius:8px;padding:10px;font-size:14px;outline:none}
   input:focus{border-color:#5bc0be}
@@ -827,6 +830,7 @@ static const char CYD_CHAT_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 </form>
 <script>
 let lastSig = "";
+let lastMsgs = [];
 function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function toast(m,err){
   const t=document.getElementById("toast");
@@ -839,8 +843,29 @@ function fmtAge(s){
   return Math.floor(s/3600)+"h";
 }
 function pickPeer(call){
+  if(window.getSelection && window.getSelection().toString().length>0) return;
   document.getElementById("dest").value=call;
   document.getElementById("txt").focus();
+}
+async function copyMsg(ev, idx){
+  ev.stopPropagation();
+  const m=lastMsgs[idx];
+  if(!m) return;
+  const text=String(m.txt||"");
+  let ok=false;
+  if(navigator.clipboard && window.isSecureContext){
+    try{ await navigator.clipboard.writeText(text); ok=true; }catch(e){}
+  }
+  if(!ok){
+    try{
+      const ta=document.createElement("textarea");
+      ta.value=text; ta.style.position="fixed"; ta.style.opacity="0";
+      document.body.appendChild(ta); ta.focus(); ta.select();
+      ok=document.execCommand("copy");
+      document.body.removeChild(ta);
+    }catch(e){}
+  }
+  toast(ok?"Texto copiado al portapapeles":"No se pudo copiar",!ok);
 }
 async function poll(){
   try{
@@ -853,17 +878,25 @@ async function poll(){
       "<span>TX: <b>"+d.tx+"</b></span>"+
       "<span>RX: <b>"+d.rx+"</b></span>"+
       "<span>AudioRX: <b>"+d.aud+"%</b></span>";
-    const sig=JSON.stringify(d.msgs);
-    if(sig===lastSig) return;
+    const msgs=d.msgs||[];
+    lastMsgs=msgs;
+    const sig=JSON.stringify(msgs.map(m=>[m.in,m.is,m.peer,m.txt,m.id,m.st]));
+    if(sig===lastSig){
+      const ages=document.querySelectorAll("#chat .age");
+      for(let i=0;i<ages.length && i<msgs.length;i++) ages[i].textContent=fmtAge(msgs[i].age);
+      return;
+    }
+    if(window.getSelection && window.getSelection().toString().length>0) return;
     lastSig=sig;
     const box=document.getElementById("chat");
     const atBottom=(box.scrollHeight-box.scrollTop-box.clientHeight)<60;
-    if(!d.msgs||d.msgs.length===0){
+    if(msgs.length===0){
       box.innerHTML='<div class="empty">Sin mensajes APRS todavía.<br>Tocá un mensaje recibido para responder rápido.</div>';
       return;
     }
     let html="";
-    for(const m of d.msgs){
+    for(let i=0;i<msgs.length;i++){
+      const m=msgs[i];
       const cls=m.in?"in":"out";
       const via=m.is?"IS":"RF";
       let st="";
@@ -873,9 +906,9 @@ async function poll(){
         else if(m.st===3) st='<span class="st-fail">✕ Sin ACK</span>';
       }
       html+='<div class="msg '+cls+'" onclick="pickPeer(\''+esc(m.peer)+'\')">'+
-            '<div class="meta"><span class="call">'+(m.in?'De: ':'Para: ')+esc(m.peer)+'</span><span>'+fmtAge(m.age)+'</span></div>'+
-            '<div>'+esc(m.txt)+'</div>'+
-            '<div class="foot"><span class="via">'+via+'</span>'+(m.id?'<span>#'+esc(m.id)+'</span>':'')+st+'</div>'+
+            '<div class="meta"><span class="call">'+(m.in?'De: ':'Para: ')+esc(m.peer)+'</span><span class="age">'+fmtAge(m.age)+'</span></div>'+
+            '<div class="mtxt">'+esc(m.txt)+'</div>'+
+            '<div class="foot"><button type="button" class="copy-btn" onclick="copyMsg(event,'+i+')">📋 Copiar</button><span class="via">'+via+'</span>'+(m.id?'<span>#'+esc(m.id)+'</span>':'')+st+'</div>'+
             '</div>';
     }
     box.innerHTML=html;
