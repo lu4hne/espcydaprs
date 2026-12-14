@@ -5,6 +5,7 @@
 #include "aprs_tracker.h"
 #include "ble_console.h"
 #include "wifi_portal.h"
+#include "oled_display.h"
 
 static uint32_t s_sosPressMs   = 0;
 static bool     s_sosHandled   = false;
@@ -101,6 +102,7 @@ static void handleConsoleCommand(const char* rawCmd) {
 
 static void onTrackerEvent(const char* eventLine) {
     Ble.sendLine(eventLine);
+    Oled.onEvent(eventLine);
 }
 
 static void updateStatusLed() {
@@ -180,6 +182,9 @@ void setup() {
     Tracker.begin();
     Tracker.setEventCallback(onTrackerEvent);
 
+    // Iniciar pantalla OLED opcional ANTES del módem AFSK (solo si está activada en NVS)
+    Oled.begin();
+
     // Iniciar módem AFSK 1200 bps (prioridad máxima RX en Timer HW 0 + Sigma-Delta TX)
     Modem.begin();
 
@@ -207,6 +212,7 @@ void loop() {
     Tracker.update();
     Ble.update();
     Portal.update();
+    Oled.update();
     pollHardwareButtons();
     updateStatusLed();
 

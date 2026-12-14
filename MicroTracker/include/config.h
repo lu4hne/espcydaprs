@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-#define MT_FIRMWARE_VERSION "1.0.0"
+#define MT_FIRMWARE_VERSION "1.1.0"
 
 // ============================================================================
 // PINOUT OPTIMIZADO: ESP32-C3 SuperMini (USB CDC nativo en GPIO 18/19)
@@ -12,6 +12,8 @@
 #define MT_AFSK_TX_PIN      1   // Sigma-Delta 312.5 kHz: Audio TX hacia MIC del handy (atenuador 10k/1k + cap 1uF)
 #define MT_PTT_PIN          3   // Control PTT a transistor NPN 2N2222/BC547 (base con 1k)
 #define MT_SOS_BTN_PIN      4   // Botón SOS por hardware a GND (INPUT_PULLUP, 3 seg activa/cancela)
+#define MT_OLED_SDA_PIN     5   // I2C SDA para pantalla OLED opcional (0.96" SSD1306 / 1.3" SH1106)
+#define MT_OLED_SCL_PIN     6   // I2C SCL para pantalla OLED opcional (0.96" SSD1306 / 1.3" SH1106)
 #define MT_LED_PIN          8   // LED azul integrado en ESP32-C3 SuperMini (activo en LOW)
 #define MT_BOOT_BTN_PIN     9   // Botón BOOT integrado (corto = Baliza manual, 3 seg = Portal WiFi)
 #define MT_GPS_RX_PIN       20  // UART1 RX (conectar al TX del módulo GPS NMEA 9600 bps)
@@ -32,6 +34,12 @@ enum RadioPreset : uint8_t {
     RADIO_BAOFENG = 0,
     RADIO_YAESU   = 1,
     RADIO_CUSTOM  = 2
+};
+
+enum OledType : uint8_t {
+    OLED_DISABLED    = 0, // Sin pantalla OLED (cero tráfico I2C)
+    OLED_096_SSD1306 = 1, // OLED I2C 0.96" 128x64 (SSD1306)
+    OLED_130_SH1106  = 2  // OLED I2C 1.3"  128x64 (SH1106)
 };
 
 struct TrackerConfig {
@@ -70,4 +78,7 @@ struct TrackerConfig {
     bool     sosSendMsg;        // Enviar además mensaje directo SOS
     char     sosMsgDest[12];    // Destinatario mensaje directo SOS (ej: "LU4HNE-10")
     char     sosText[36];       // Texto personalizado de emergencia
+
+    uint8_t  oledType;          // OledType: 0=Apagada, 1=0.96" SSD1306, 2=1.3" SH1106
+    bool     oledRotate180;     // true = rotar pantalla 180°
 };

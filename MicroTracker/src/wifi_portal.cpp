@@ -1,5 +1,6 @@
 #include "wifi_portal.h"
 #include "aprs_tracker.h"
+#include "oled_display.h"
 #include <WiFi.h>
 #include <Update.h>
 
@@ -136,6 +137,15 @@ void WifiPortal::handleRoot() {
     h += "<label>Destinatario SOS (Callsign-SSID):</label><input name='sosDst' maxlength='10' value='" + String(c.sosMsgDest) + "'>";
     h += "<label>Texto SOS:</label><input name='sosTxt' maxlength='34' value='" + String(c.sosText) + "'>";
 
+    h += F("<h2>5. Pantalla OLED Opcional (I2C: SDA=IO5, SCL=IO6)</h2><div class='row'>");
+    h += "<div><label>Modelo OLED:</label><select name='oledTyp'>";
+    h += "<option value='0'" + String(c.oledType == OLED_DISABLED ? " selected" : "") + ">Apagada / Sin OLED</option>";
+    h += "<option value='1'" + String(c.oledType == OLED_096_SSD1306 ? " selected" : "") + ">OLED 0.96\" (SSD1306)</option>";
+    h += "<option value='2'" + String(c.oledType == OLED_130_SH1106 ? " selected" : "") + ">OLED 1.3\" (SH1106)</option></select></div>";
+    h += "<div><label>Orientación:</label><select name='oledRot'>";
+    h += "<option value='0'" + String(!c.oledRotate180 ? " selected" : "") + ">Normal (0°)</option>";
+    h += "<option value='1'" + String(c.oledRotate180 ? " selected" : "") + ">Invertida (180°)</option></select></div></div>";
+
     h += F("<button class='btn green' type='submit'>GUARDAR Y APAGAR WIFI</button></form>");
     h += F("<div class='row'><a href='/bcn'><button class='btn blue' type='button'>TX BALIZA AHORA</button></a>");
     h += F("<a href='/stop'><button class='btn gray' type='button'>CERRAR PORTAL</button></a></div></div>");
@@ -187,8 +197,11 @@ void WifiPortal::handleSave() {
         for (int i = 0; c.sosMsgDest[i]; i++) c.sosMsgDest[i] = (char)toupper((unsigned char)c.sosMsgDest[i]);
     }
     if (_server.hasArg("sosTxt"))  strlcpy(c.sosText, _server.arg("sosTxt").c_str(), sizeof(c.sosText));
+    if (_server.hasArg("oledTyp")) c.oledType = (uint8_t)constrain(_server.arg("oledTyp").toInt(), 0, 2);
+    if (_server.hasArg("oledRot")) c.oledRotate180 = (_server.arg("oledRot").toInt() == 1);
 
     Tracker.saveConfig();
+    Oled.begin();
 
     _server.send(200, "text/html",
         "<html><body style='background:#0d131a;color:#22c55e;font-family:sans-serif;text-align:center;padding:40px'>"

@@ -1,4 +1,4 @@
-# ESP32-C3 SuperMini — APRS MicroTracker (`v1.0.0`)
+# ESP32-C3 SuperMini — APRS MicroTracker (`v1.1.0`)
 
 Complemento ultracompacto de la familia **espcydaprs** diseñado sobre una placa **ESP32-C3 SuperMini** (RISC-V 160 MHz, USB-C nativo, BLE 5.0 + WiFi), reutilizando el motor **AFSK Bell 202 1200 bps 100% entero** y **AX.25** con prioridad absoluta de recepción RF.
 
@@ -26,8 +26,8 @@ El **ESP32-C3 SuperMini** utiliza USB CDC nativo en `GPIO 18/19`, lo que deja li
                 ┌─────────────────────┐
                 │     [ USB-C ]       │
                 │  (GPIO 18 / 19)     │
-   5V (VIN)  o──┤ 5V           GPIO 5 ├──o (Libre)
-   GND       o──┤ GND          GPIO 6 ├──o (Libre)
+   5V (VIN)  o──┤ 5V           GPIO 5 ├──o OLED SDA (I2C opcional)
+   GND       o──┤ GND          GPIO 6 ├──o OLED SCL (I2C opcional)
    3.3V      o──┤ 3V3          GPIO 7 ├──o (Libre)
    SOS BTN   o──┤ GPIO 4       GPIO 8 ├──o [LED Azul Integrado - Activo LOW]
    PTT OUT   o──┤ GPIO 3       GPIO 9 ├──o [Botón BOOT Integrado]
@@ -43,6 +43,7 @@ El **ESP32-C3 SuperMini** utiliza USB CDC nativo en `GPIO 18/19`, lo que deja li
 | **Audio TX** (hacia radio) | **`GPIO 1`** | Sigma-Delta `312.5 kHz` | Atenuador/filtro `10k` / `1k` + `10–100 nF` + cap `1 µF` hacia MIC del handy |
 | **Control PTT** | **`GPIO 3`** | Salida digital (`3.3V` TX) | Resistencia `2.2 kΩ` (o `1 kΩ`) a base de NPN `2N2222`/`BC547` (emisor `GND`, colector PTT) |
 | **Botón SOS** | **`GPIO 4`** | `INPUT_PULLUP` | Pulsador momentáneo normalmente abierto entre `GPIO 4` y `GND` |
+| **OLED I2C (Opcional)** | **`GPIO 5` (SDA) / `GPIO 6` (SCL)** | I2C `400 kHz` (`0x3C/0x3D`) | Pantalla OLED `0.96"` (`SSD1306`) o `1.3"` (`SH1106`) a `3V3` y `GND` |
 | **LED Azul Estado** | **`GPIO 8`** | Integrado (activo `LOW`) | Indicador visual de estado (TX, SOS, WiFi, GPS Fix) |
 | **Botón BOOT** | **`GPIO 9`** | Integrado (activo `LOW`) | Toque corto = Baliza manual · Mantener 3 s = Abrir/Cerrar Portal WiFi |
 | **GPS RX (`Serial1`)** | **`GPIO 20`** | UART1 RX (`9600 bps`) | Conectar al pin **`TX`** del módulo GPS NMEA (`NEO-6M/8M/ATGM336H`) |

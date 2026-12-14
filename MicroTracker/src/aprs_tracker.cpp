@@ -68,6 +68,9 @@ void AprsTracker::loadConfig() {
         strlcpy(_cfg.sosMsgDest, "", sizeof(_cfg.sosMsgDest));
         strlcpy(_cfg.sosText, "EMERGENCIA SOS! Necesito auxilio", sizeof(_cfg.sosText));
 
+        _cfg.oledType = OLED_DISABLED;
+        _cfg.oledRotate180 = false;
+
         prefs.end();
         saveConfig();
         return;
@@ -109,6 +112,10 @@ void AprsTracker::loadConfig() {
     _cfg.sosSendMsg = prefs.getBool("sosMsg", false);
     strlcpy(_cfg.sosMsgDest, prefs.getString("sosDst", "").c_str(), sizeof(_cfg.sosMsgDest));
     strlcpy(_cfg.sosText, prefs.getString("sosTxt", "EMERGENCIA SOS! Necesito auxilio").c_str(), sizeof(_cfg.sosText));
+
+    _cfg.oledType = prefs.getUChar("oledTyp", OLED_DISABLED);
+    if (_cfg.oledType > OLED_130_SH1106) _cfg.oledType = OLED_DISABLED;
+    _cfg.oledRotate180 = prefs.getBool("oledRot", false);
 
     prefs.end();
     Serial.printf("[CFG] Cargado OK: %s-%u | Bcn:%us | SmartBcn:%s | TX:%ums Vol:%u%%\n",
@@ -158,6 +165,9 @@ void AprsTracker::saveConfig() {
     prefs.putBool("sosMsg", _cfg.sosSendMsg);
     prefs.putString("sosDst", _cfg.sosMsgDest);
     prefs.putString("sosTxt", _cfg.sosText);
+
+    prefs.putUChar("oledTyp", _cfg.oledType);
+    prefs.putBool("oledRot", _cfg.oledRotate180);
 
     prefs.end();
     Modem.configure(_cfg.txDelayMs, _cfg.txTailMs, _cfg.txVolume);
