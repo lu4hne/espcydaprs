@@ -7,8 +7,12 @@
     {
       "chipFamily": "ESP32",
       "parts": [
-        { "path": "firmware/ESP32_CYD_APRS_FULL.bin", "offset": 0 }
+        {
+          "path": "firmware/ESP32_CYD_APRS_FULL.bin",
+          "offset": 0
+        }
       ]
     }
   ]
 }
+cd
