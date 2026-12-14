@@ -7,10 +7,11 @@
 #include "wifi_portal.h"
 #include "oled_display.h"
 
-static uint32_t s_sosPressMs   = 0;
-static bool     s_sosHandled   = false;
-static uint32_t s_bootPressMs  = 0;
-static bool     s_bootHandled  = false;
+static uint32_t s_sosPressMs    = 0;
+static bool     s_sosHandled    = false;
+static uint32_t s_bootPressMs   = 0;
+static bool     s_bootHandled   = false;
+static uint32_t s_lastBtnBcnMs  = 0;
 static char     s_usbLineBuf[140];
 static size_t   s_usbLineLen   = 0;
 
@@ -127,10 +128,23 @@ static void updateStatusLed() {
     digitalWrite(MT_LED_PIN, ledOn ? LOW : HIGH);
 }
 
+static void triggerManualButtonBeacon(const char* srcBtn) {
+    uint32_t now = millis();
+    // Anti-rebote / protección contra doble pulsación accidental (< 1.5 s)
+    if (s_lastBtnBcnMs > 0 && (now - s_lastBtnBcnMs < 1500UL)) {
+        return;
+    }
+    s_lastBtnBcnMs = now;
+    Serial.printf("[BTN] Pulsacion corta (%s) -> Enviando baliza manual de posicion...\n", srcBtn);
+    Tracker.sendPositionBeacon(false);
+}
+
 static void pollHardwareButtons() {
     uint32_t now = millis();
 
-    // 1. Botón SOS por hardware (GPIO 4 a GND): mantener 3 s activa o cancela emergencia
+    // 1. Botón externo por hardware (GPIO 4 a GND):
+    //    - 1 toque corto (< 3 s): Envío manual inmediato de baliza de posición
+    //    - Mantener 3 s: Activa o cancela emergencia SOS
     if (digitalRead(MT_SOS_BTN_PIN) == LOW) {
         if (s_sosPressMs == 0) {
             s_sosPressMs = now;
@@ -141,6 +155,9 @@ static void pollHardwareButtons() {
             else                       Tracker.activateSos();
         }
     } else {
+        if (s_sosPressMs > 0 && !s_sosHandled && (now - s_sosPressMs >= 60UL)) {
+            triggerManualButtonBeacon("GPIO4");
+        }
         s_sosPressMs = 0;
         s_sosHandled = false;
     }
@@ -157,7 +174,7 @@ static void pollHardwareButtons() {
         }
     } else {
         if (s_bootPressMs > 0 && !s_bootHandled && (now - s_bootPressMs >= 60UL)) {
-            Tracker.sendPositionBeacon(false);
+            triggerManualButtonBeacon("BOOT");
         }
         s_bootPressMs = 0;
         s_bootHandled = false;

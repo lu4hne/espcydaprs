@@ -1,4 +1,4 @@
-# ESP32-C3 SuperMini — APRS MicroTracker (`v1.1.0`)
+# ESP32-C3 SuperMini — APRS MicroTracker (`v1.1.1`)
 
 Complemento ultracompacto de la familia **espcydaprs** diseñado sobre una placa **ESP32-C3 SuperMini** (RISC-V 160 MHz, USB-C nativo, BLE 5.0 + WiFi), reutilizando el motor **AFSK Bell 202 1200 bps 100% entero** y **AX.25** con prioridad absoluta de recepción RF.
 
@@ -14,7 +14,7 @@ Complemento ultracompacto de la familia **espcydaprs** diseñado sobre una placa
 - **Prioridad absoluta de recepción RF:** la tarea `AFSK_RX` corre a prioridad máxima (`10`) disparada por Hardware Timer 0 a `9600 Hz` con demodulador DSP 100% entero. Durante la operación normal el **WiFi permanece completamente apagado** para cero interferencia RF y mínima corriente.
 - **Configuración por WiFi bajo demanda:** levanta un Portal Web AP (`MicroTracker-<INDICATIVO>` en `http://192.168.4.1`, potencia ajustada a `8.5 dBm` para la antena cerámica del SuperMini) para configurar Indicativo, SSID, Icono, Ruta, Comentario, SmartBeaconing, Preset Baofeng/Yaesu, TX Delay, Volumen, SOS y **Web OTA (`/update`)**. Se apaga automáticamente al guardar o tras 5 minutos de inactividad.
 - **Consola Bluetooth BLE (Nordic UART Service — NUS):** se anuncia como `MT-APRS-<INDICATIVO>`. Permite envío y recepción de mensajes APRS bidireccionales con **auto-ACK y hasta 3 reintentos**, compatible con la **PWA Web Bluetooth** y con apps gratuitas como *Serial Bluetooth Terminal* (Android) o *Bluefruit Connect* (iOS).
-- **Botón SOS por Hardware (`GPIO 4`):** mantener pulsado **3 segundos** activa la baliza oficial de emergencia APRS (`\!`) + mensaje directo opcional; mantener **3 segundos** nuevamente cancela y transmite la trama de situación normalizada.
+- **Botón Multifunción / SOS por Hardware (`GPIO 4`):** **1 toque corto** envía inmediatamente una baliza manual de posición; mantener pulsado **3 segundos** activa la baliza oficial de emergencia APRS (`\!`) + mensaje directo opcional; mantener **3 segundos** nuevamente cancela y transmite la trama de situación normalizada.
 
 ---
 
@@ -42,7 +42,7 @@ El **ESP32-C3 SuperMini** utiliza USB CDC nativo en `GPIO 18/19`, lo que deja li
 | **Audio RX** (desde radio) | **`GPIO 0`** | `ADC1_CH0` | Divisor `10k/10k` (`3.3V`–`GND`) + cap `1 µF` + `10 nF` desde SPK del handy |
 | **Audio TX** (hacia radio) | **`GPIO 1`** | Sigma-Delta `312.5 kHz` | Atenuador/filtro `10k` / `1k` + `10–100 nF` + cap `1 µF` hacia MIC del handy |
 | **Control PTT** | **`GPIO 3`** | Salida digital (`3.3V` TX) | Resistencia `2.2 kΩ` (o `1 kΩ`) a base de NPN `2N2222`/`BC547` (emisor `GND`, colector PTT) |
-| **Botón SOS** | **`GPIO 4`** | `INPUT_PULLUP` | Pulsador momentáneo normalmente abierto entre `GPIO 4` y `GND` |
+| **Botón Baliza / SOS** | **`GPIO 4`** | `INPUT_PULLUP` | Pulsador NA entre `GPIO 4` y `GND` (1 toque = Baliza manual · 3 s = SOS) |
 | **OLED I2C (Opcional)** | **`GPIO 5` (SDA) / `GPIO 6` (SCL)** | I2C `400 kHz` (`0x3C/0x3D`) | Pantalla OLED `0.96"` (`SSD1306`) o `1.3"` (`SH1106`) a `3V3` y `GND` |
 | **LED Azul Estado** | **`GPIO 8`** | Integrado (activo `LOW`) | Indicador visual de estado (TX, SOS, WiFi, GPS Fix) |
 | **Botón BOOT** | **`GPIO 9`** | Integrado (activo `LOW`) | Toque corto = Baliza manual · Mantener 3 s = Abrir/Cerrar Portal WiFi |
@@ -234,9 +234,10 @@ El MicroTracker expone el servicio **Nordic UART Service (NUS)** bajo el nombre 
 - `wifi` — Enciende o apaga el Portal Web WiFi de configuración.
 - `help` — Lista los comandos disponibles.
 
-### 3. Botón de Emergencia SOS (`GPIO 4`)
-- **Activar:** mantener pulsado el botón SOS durante **3 segundos**. Emitirá de inmediato una baliza con símbolo oficial de emergencia **`\!`** (y el mensaje directo SOS si está habilitado) repitiéndola cada `sosIntervalSec` segundos.
-- **Cancelar:** mantener pulsado el botón SOS nuevamente durante **3 segundos** (o enviar `sos off` por BLE). Transmitirá una baliza de normalización restaurando tu símbolo original.
+### 3. Botón Físico Multifunción / SOS (`GPIO 4`)
+- **Envío manual de posición (1 toque corto):** presionar y soltar brevemente transmite de inmediato una baliza APRS con tu posición actual (con protección anti-rebote de 1.5 s).
+- **Activar SOS:** mantener pulsado el botón durante **3 segundos**. Emitirá de inmediato una baliza con símbolo oficial de emergencia **`\!`** (y el mensaje directo SOS si está habilitado) repitiéndola cada `sosIntervalSec` segundos.
+- **Cancelar SOS:** mantener pulsado el botón nuevamente durante **3 segundos** (o enviar `sos off` por BLE). Transmitirá una baliza de normalización restaurando tu símbolo original.
 
 ---
 
