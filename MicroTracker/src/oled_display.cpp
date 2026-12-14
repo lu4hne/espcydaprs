@@ -111,6 +111,8 @@ void OledDisplay::onEvent(const char* eventLine) {
             strlcpy(_msgLine2, p, sizeof(_msgLine2));
         }
         _dirty = true;
+        _pageIdx = 2;             // Mostrar mensaje inmediatamente
+        _lastPageMs = millis() + 3000UL; // Dejarlo visible 6 s antes de rotar
     } else if (strncmp(eventLine, "[TX-MSG", 7) == 0) {
         // "[TX-MSG id:01] -> LU1XYZ: Hola"
         const char* arrow = strstr(eventLine, "-> ");
@@ -180,6 +182,16 @@ void OledDisplay::update() {
     if (Modem.isTransmitting()) return;
 
     uint32_t now = millis();
+    uint8_t totalPages = (_hasMsg || _hasLastRx) ? 3 : 2;
+    if (_pageIdx >= totalPages) _pageIdx = 0;
+
+    // Rotación automática de pantallas cada 3 segundos (excepto en SOS o Portal WiFi)
+    if (!Tracker.isSosActive() && !Portal.isActive() && (int32_t)(now - _lastPageMs) >= 3000L) {
+        _lastPageMs = now;
+        _pageIdx = (_pageIdx + 1) % totalPages;
+        _dirty = true;
+    }
+
     if (_dirty || (now - _lastDrawMs >= 500UL)) {
         _lastDrawMs = now;
         _dirty = false;
@@ -197,101 +209,141 @@ void OledDisplay::render() {
 
     _u8g2->clearBuffer();
 
-    // Pantalla dedicada de Emergencia SOS
+    // 1. Pantalla fija de Emergencia SOS
     if (Tracker.isSosActive()) {
         _u8g2->setDrawColor(1);
-        _u8g2->drawBox(0, 0, 128, 13);
+        _u8g2->drawBox(0, 0, 128, 14);
         _u8g2->setDrawColor(0);
-        _u8g2->setFont(u8g2_font_6x10_tr);
-        _u8g2->drawStr(8, 10, "!!! SOS ACTIVO !!!");
+        _u8g2->setFont(u8g2_font_7x14B_tr);
+        _u8g2->drawStr(4, 12, "!! SOS ACTIVO !!");
         _u8g2->setDrawColor(1);
 
         char buf[30];
+        _u8g2->setFont(u8g2_font_6x12_tr);
         snprintf(buf, sizeof(buf), "%s  TX:%lu", callFull, (unsigned long)Modem.getTxPacketCount());
-        _u8g2->drawStr(0, 24, buf);
-
+        _u8g2->drawStr(0, 27, buf);
+        snprintf(buf, sizeof(buf), "%.4f, %.4f", Tracker.getCurrentLat(), Tracker.getCurrentLon());
+        _u8g2->drawStr(0, 41, buf);
+        snprintf(buf, sizeof(buf), "GPS:%s (%u) %dm", g.validFix ? "FIX" : "BUSC", (unsigned)g.satellites, (int)Tracker.getCurrentAlt());
+        _u8g2->drawStr(0, 54, buf);
         _u8g2->setFont(u8g2_font_5x7_tr);
-        snprintf(buf, sizeof(buf), "LAT: %.5f", Tracker.getCurrentLat());
-        _u8g2->drawStr(0, 35, buf);
-        snprintf(buf, sizeof(buf), "LON: %.5f  %dm", Tracker.getCurrentLon(), (int)Tracker.getCurrentAlt());
-        _u8g2->drawStr(0, 44, buf);
-        snprintf(buf, sizeof(buf), "GPS:%s (%u sat)", g.validFix ? "FIX" : "BUSC", (unsigned)g.satellites);
-        _u8g2->drawStr(0, 53, buf);
-        _u8g2->drawStr(0, 63, "Mantener SOS 3s=CANCEL");
+        _u8g2->drawStr(0, 63, "Mantener SOS 3s = CANCEL");
         _u8g2->sendBuffer();
         return;
     }
 
-    // 1. Barra superior invertida (y=0..10): Indicativo + Estado (WIFI / MSG / BLE / RF)
+    // 2. Barra superior invertida (y=0..12): Indicativo + Estado + Página
+    uint8_t totalPages = (_hasMsg || _hasLastRx) ? 3 : 2;
     _u8g2->setDrawColor(1);
-    _u8g2->drawBox(0, 0, 128, 11);
+    _u8g2->drawBox(0, 0, 128, 13);
     _u8g2->setDrawColor(0);
-    _u8g2->setFont(u8g2_font_6x10_tr);
-    _u8g2->drawStr(2, 9, callFull);
+    _u8g2->setFont(u8g2_font_6x12_tr);
+    _u8g2->drawStr(2, 10, callFull);
 
-    const char* badge = "RF";
-    if (Portal.isActive())      badge = "WIFI";
-    else if (_unreadMsgs > 0)   badge = "MSG!";
-    else if (Ble.isConnected()) badge = "BLE";
-    else if (Modem.isCarrierDetected()) badge = "DCD";
+    char badge[14];
+    if (Portal.isActive())      snprintf(badge, sizeof(badge), "WIFI");
+    else if (_unreadMsgs > 0)   snprintf(badge, sizeof(badge), "MSG! %u/%u", _pageIdx + 1, totalPages);
+    else if (Ble.isConnected()) snprintf(badge, sizeof(badge), "BLE %u/%u", _pageIdx + 1, totalPages);
+    else if (Modem.isCarrierDetected()) snprintf(badge, sizeof(badge), "DCD %u/%u", _pageIdx + 1, totalPages);
+    else                        snprintf(badge, sizeof(badge), "RF %u/%u", _pageIdx + 1, totalPages);
 
     int bw = _u8g2->getStrWidth(badge);
-    _u8g2->drawStr(126 - bw, 9, badge);
+    _u8g2->drawStr(126 - bw, 10, badge);
     _u8g2->setDrawColor(1);
 
-    // 2. Línea GPS / Velocidad / Rumbo (y=20)
-    char line[32];
-    _u8g2->setFont(u8g2_font_6x10_tr);
-    if (!cfg.useGps) {
-        snprintf(line, sizeof(line), "POS:FIJA   Alt:%dm", (int)Tracker.getCurrentAlt());
-    } else if (g.validFix) {
-        snprintf(line, sizeof(line), "GPS:%us %2.0fkm/h %03ud",
-                 (unsigned)g.satellites, g.speedKmh, (unsigned)(g.courseDeg % 360));
-    } else {
-        snprintf(line, sizeof(line), "GPS:BUSCANDO (%us)", (unsigned)g.satellites);
-    }
-    _u8g2->drawStr(0, 20, line);
-
-    // 3. Coordenadas + Altitud (y=29, fuente 5x7 para caber completo en 128px)
-    _u8g2->setFont(u8g2_font_5x7_tr);
-    snprintf(line, sizeof(line), "%.4f,%.4f %dm",
-             Tracker.getCurrentLat(), Tracker.getCurrentLon(), (int)Tracker.getCurrentAlt());
-    _u8g2->drawStr(0, 29, line);
-
-    // 4. Contadores TX / RX + Vúmetro Audio RX (y=39)
-    uint8_t aud = Modem.getRxAudioLevel();
-    snprintf(line, sizeof(line), "TX:%lu RX:%lu A:%2u%%",
-             (unsigned long)Modem.getTxPacketCount(),
-             (unsigned long)Modem.getRxPacketCount(),
-             (unsigned)aud);
-    _u8g2->drawStr(0, 39, line);
-
-    // Mini barra de audio a la derecha (x=96..127, y=33..39)
-    _u8g2->drawFrame(98, 33, 30, 6);
-    int fillW = (aud * 26) / 100;
-    if (fillW > 26) fillW = 26;
-    if (fillW > 0) _u8g2->drawBox(100, 35, fillW, 2);
-
-    // Separador horizontal
-    _u8g2->drawHLine(0, 42, 128);
-
-    // 5. Zona inferior (2 líneas, y=52 y y=62): WiFi Portal / Mensajes APRS / Último RX / BLE
+    // 3. Pantalla fija cuando el Portal WiFi está abierto
     if (Portal.isActive()) {
-        snprintf(line, sizeof(line), "AP:%s", Portal.getApSsid());
-        _u8g2->drawStr(0, 52, line);
-        _u8g2->drawStr(0, 62, "WEB: http://192.168.4.1");
-    } else if (_hasMsg) {
-        _u8g2->drawStr(0, 52, _msgLine1);
-        _u8g2->drawStr(0, 62, _msgLine2);
-    } else if (_hasLastRx) {
-        _u8g2->drawStr(0, 52, _rxLine1);
-        _u8g2->drawStr(0, 62, _rxLine2);
+        char buf[32];
+        _u8g2->setFont(u8g2_font_7x14B_tr);
+        _u8g2->drawStr(0, 29, "PORTAL WIFI ON");
+        _u8g2->setFont(u8g2_font_6x12_tr);
+        snprintf(buf, sizeof(buf), "AP: %s", Portal.getApSsid());
+        _u8g2->drawStr(0, 45, buf);
+        _u8g2->drawStr(0, 60, "http://192.168.4.1");
+        _u8g2->sendBuffer();
+        return;
+    }
+
+    char line[36];
+
+    if (_pageIdx == 0) {
+        // PÁGINA 1: GPS, Velocidad, Rumbo, Altitud y Coordenadas (fuente grande)
+        if (!cfg.useGps) {
+            _u8g2->setFont(u8g2_font_7x14B_tr);
+            _u8g2->drawStr(0, 29, "POSICION FIJA");
+            _u8g2->setFont(u8g2_font_6x12_tr);
+            snprintf(line, sizeof(line), "Altitud: %d m", (int)Tracker.getCurrentAlt());
+            _u8g2->drawStr(0, 45, line);
+        } else if (g.validFix) {
+            _u8g2->setFont(u8g2_font_7x14B_tr);
+            snprintf(line, sizeof(line), "%3.0f km/h  %03ud", g.speedKmh, (unsigned)(g.courseDeg % 360));
+            _u8g2->drawStr(0, 29, line);
+            _u8g2->setFont(u8g2_font_6x12_tr);
+            snprintf(line, sizeof(line), "GPS:%u sat  %dm", (unsigned)g.satellites, (int)Tracker.getCurrentAlt());
+            _u8g2->drawStr(0, 45, line);
+        } else {
+            _u8g2->setFont(u8g2_font_7x14B_tr);
+            _u8g2->drawStr(0, 29, "BUSCANDO GPS...");
+            _u8g2->setFont(u8g2_font_6x12_tr);
+            snprintf(line, sizeof(line), "Satelites: %u", (unsigned)g.satellites);
+            _u8g2->drawStr(0, 45, line);
+        }
+
+        _u8g2->setFont(u8g2_font_6x10_tr);
+        snprintf(line, sizeof(line), "%.4f, %.4f", Tracker.getCurrentLat(), Tracker.getCurrentLon());
+        _u8g2->drawStr(0, 61, line);
+
+    } else if (_pageIdx == 1) {
+        // PÁGINA 2: Radio TX/RX, Vúmetro Audio RX y BLE (fuente grande)
+        _u8g2->setFont(u8g2_font_7x14B_tr);
+        snprintf(line, sizeof(line), "TX:%-4lu RX:%lu",
+                 (unsigned long)Modem.getTxPacketCount(),
+                 (unsigned long)Modem.getRxPacketCount());
+        _u8g2->drawStr(0, 29, line);
+
+        uint8_t aud = Modem.getRxAudioLevel();
+        _u8g2->setFont(u8g2_font_6x12_tr);
+        snprintf(line, sizeof(line), "Audio RX: %u%%", (unsigned)aud);
+        _u8g2->drawStr(0, 42, line);
+
+        // Barra ancha de nivel de audio (124px)
+        _u8g2->drawFrame(0, 45, 128, 7);
+        int fillW = (aud * 124) / 100;
+        if (fillW > 124) fillW = 124;
+        if (fillW > 0) _u8g2->drawBox(2, 47, fillW, 3);
+
+        _u8g2->setFont(u8g2_font_6x10_tr);
+        if (Ble.isConnected()) {
+            _u8g2->drawStr(0, 63, "BLE: CONECTADO OK");
+        } else {
+            snprintf(line, sizeof(line), "BLE: MT-APRS-%s", cfg.callsign);
+            _u8g2->drawStr(0, 63, line);
+        }
+
     } else {
-        snprintf(line, sizeof(line), "BLE: MT-APRS-%s", cfg.callsign);
-        _u8g2->drawStr(0, 52, line);
-        snprintf(line, sizeof(line), "%s | BOOT=Bcn 3s=WiFi",
-                 cfg.smartBeacon ? "SmartBcn:ON" : "Bcn:Fijo");
-        _u8g2->drawStr(0, 62, line);
+        // PÁGINA 3: Mensajes APRS o Último Paquete RX (2 líneas grandes de texto)
+        const char* title = _hasMsg ? _msgLine1 : _rxLine1;
+        const char* body  = _hasMsg ? _msgLine2 : _rxLine2;
+
+        _u8g2->setFont(u8g2_font_6x12_tr);
+        _u8g2->drawStr(0, 27, title);
+        _u8g2->drawHLine(0, 30, 128);
+
+        // Partir cuerpo en 2 líneas de hasta 21 caracteres en fuente 6x12
+        char row1[22], row2[22];
+        size_t len = strlen(body);
+        size_t l1 = (len > 21) ? 21 : len;
+        memcpy(row1, body, l1);
+        row1[l1] = '\0';
+        _u8g2->drawStr(0, 44, row1);
+
+        if (len > 21) {
+            size_t rem = len - 21;
+            if (rem > 21) rem = 21;
+            memcpy(row2, body + 21, rem);
+            row2[rem] = '\0';
+            _u8g2->drawStr(0, 59, row2);
+        }
     }
 
     _u8g2->sendBuffer();

@@ -29,16 +29,18 @@ private:
     uint8_t  _i2cAddr = 0;
     bool     _dirty = true;
     uint32_t _lastDrawMs = 0;
+    uint32_t _lastPageMs = 0;
+    uint8_t  _pageIdx = 0;
 
-    // Último mensaje APRS / último evento para mostrar en la zona inferior
+    // Último mensaje APRS / último evento para mostrar en la página dedicada
     bool     _hasMsg = false;
     uint16_t _unreadMsgs = 0;
     char     _msgLine1[30];
-    char     _msgLine2[30];
+    char     _msgLine2[64];
 
     bool     _hasLastRx = false;
     char     _rxLine1[30];
-    char     _rxLine2[30];
+    char     _rxLine2[64];
 
     void teardown();
     void render();
