@@ -1,4 +1,5 @@
 #include "aprs_tracker.h"
+#include "oled_display.h"
 #include <Preferences.h>
 #include <TinyGPS++.h>
 #include <stdarg.h>
@@ -509,6 +510,13 @@ bool AprsTracker::buildAndSendUiFrame(const char* infoPayload, bool loopback) {
     }
     memcpy(&frame[pos], infoPayload, infoLen);
     pos += infoLen;
+
+    // Mostrar cartel TX en la OLED (si está conectada) justo antes de disparar PTT
+    const char* txKind = "BALIZA APRS";
+    if (loopback)                  txKind = "TEST LOOPBACK";
+    else if (infoPayload[0] == ':') txKind = strstr(infoPayload, ":ack") ? "ACK APRS" : "MENSAJE APRS";
+    else if (_sosActive)           txKind = "BALIZA SOS (!)";
+    Oled.showTxNow(txKind);
 
     return Modem.transmitFrame(frame, pos, loopback);
 }

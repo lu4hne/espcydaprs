@@ -16,6 +16,7 @@ public:
 
     // Notificación de eventos del tracker (mensajes, ACKs, paquetes RX, balizas)
     void onEvent(const char* eventLine);
+    void showTxNow(const char* txKind = "PAQUETE APRS");
     void clearUnread() { _unreadMsgs = 0; _dirty = true; }
 
     bool isDetected() const { return _detected; }
@@ -30,6 +31,8 @@ private:
     bool     _dirty = true;
     uint32_t _lastDrawMs = 0;
     uint32_t _lastPageMs = 0;
+    uint32_t _txShowUntilMs = 0;
+    char     _txKind[24];
     uint8_t  _pageIdx = 0;
 
     // Último mensaje APRS / último evento para mostrar en la página dedicada

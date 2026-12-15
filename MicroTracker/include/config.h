@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 
-#define MT_FIRMWARE_VERSION "1.1.2"
+#define MT_FIRMWARE_VERSION "1.1.3"
 
 // ============================================================================
 // PINOUT OPTIMIZADO: ESP32-C3 SuperMini (USB CDC nativo en GPIO 18/19)

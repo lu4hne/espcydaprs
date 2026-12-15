@@ -13,6 +13,7 @@ OledDisplay::OledDisplay() {
     _msgLine2[0] = '\0';
     _rxLine1[0]  = '\0';
     _rxLine2[0]  = '\0';
+    strlcpy(_txKind, "BALIZA APRS", sizeof(_txKind));
 }
 
 OledDisplay::~OledDisplay() {
@@ -175,6 +176,47 @@ void OledDisplay::onEvent(const char* eventLine) {
     }
 }
 
+void OledDisplay::showTxNow(const char* txKind) {
+    if (!_detected || !_u8g2) return;
+    if (txKind && txKind[0] != '\0') {
+        strlcpy(_txKind, txKind, sizeof(_txKind));
+    } else {
+        strlcpy(_txKind, "PAQUETE APRS", sizeof(_txKind));
+    }
+    uint32_t now = millis();
+    _txShowUntilMs = now + 1800UL;
+    _lastPageMs = _txShowUntilMs; // Retomar rotación normal tras mostrar TX
+    _lastDrawMs = now;
+    _dirty = false;
+
+    // Dibujar pantalla TX inmediatamente ANTES de activar PTT (cero I2C durante AFSK)
+    if (Tracker.isSosActive()) {
+        render();
+        return;
+    }
+
+    char callFull[14];
+    Tracker.formatMyFullCall(callFull, sizeof(callFull));
+
+    _u8g2->clearBuffer();
+    _u8g2->setDrawColor(1);
+    _u8g2->drawBox(0, 0, 128, 13);
+    _u8g2->setDrawColor(0);
+    _u8g2->setFont(u8g2_font_6x12_tr);
+    _u8g2->drawStr(2, 10, callFull);
+    _u8g2->drawStr(110, 10, "TX");
+    _u8g2->setDrawColor(1);
+
+    // Cartel grande y claro de transmisión
+    _u8g2->drawRFrame(6, 17, 116, 26, 4);
+    _u8g2->setFont(u8g2_font_7x14B_tr);
+    _u8g2->drawStr(20, 35, ">>>  TX  <<<");
+
+    _u8g2->setFont(u8g2_font_6x12_tr);
+    _u8g2->drawStr(0, 56, _txKind);
+    _u8g2->sendBuffer();
+}
+
 void OledDisplay::update() {
     if (!_detected || !_u8g2) return;
 
@@ -182,6 +224,17 @@ void OledDisplay::update() {
     if (Modem.isTransmitting()) return;
 
     uint32_t now = millis();
+
+    // Mantener visible la pantalla TX brevemente tras terminar el envío y luego seguir secuencia
+    if (_txShowUntilMs != 0) {
+        if ((int32_t)(now - _txShowUntilMs) < 0) {
+            return;
+        }
+        _txShowUntilMs = 0;
+        _lastPageMs = now;
+        _dirty = true;
+    }
+
     uint8_t totalPages = (_hasMsg || _hasLastRx) ? 4 : 3;
     if (_pageIdx >= totalPages) _pageIdx = 0;
 
