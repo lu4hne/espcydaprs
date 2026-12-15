@@ -1,4 +1,4 @@
-# ESP32-C3 SuperMini — APRS MicroTracker (`v1.1.1`)
+# ESP32-C3 SuperMini — APRS MicroTracker (`v1.1.2`)
 
 Complemento ultracompacto de la familia **espcydaprs** diseñado sobre una placa **ESP32-C3 SuperMini** (RISC-V 160 MHz, USB-C nativo, BLE 5.0 + WiFi), reutilizando el motor **AFSK Bell 202 1200 bps 100% entero** y **AX.25** con prioridad absoluta de recepción RF.
 

@@ -111,7 +111,7 @@ void OledDisplay::onEvent(const char* eventLine) {
             strlcpy(_msgLine2, p, sizeof(_msgLine2));
         }
         _dirty = true;
-        _pageIdx = 2;             // Mostrar mensaje inmediatamente
+        _pageIdx = 3;             // Mostrar mensaje inmediatamente (Página 4)
         _lastPageMs = millis() + 3000UL; // Dejarlo visible 6 s antes de rotar
     } else if (strncmp(eventLine, "[TX-MSG", 7) == 0) {
         // "[TX-MSG id:01] -> LU1XYZ: Hola"
@@ -182,7 +182,7 @@ void OledDisplay::update() {
     if (Modem.isTransmitting()) return;
 
     uint32_t now = millis();
-    uint8_t totalPages = (_hasMsg || _hasLastRx) ? 3 : 2;
+    uint8_t totalPages = (_hasMsg || _hasLastRx) ? 4 : 3;
     if (_pageIdx >= totalPages) _pageIdx = 0;
 
     // Rotación automática de pantallas cada 3 segundos (excepto en SOS o Portal WiFi)
@@ -233,7 +233,7 @@ void OledDisplay::render() {
     }
 
     // 2. Barra superior invertida (y=0..12): Indicativo + Estado + Página
-    uint8_t totalPages = (_hasMsg || _hasLastRx) ? 3 : 2;
+    uint8_t totalPages = (_hasMsg || _hasLastRx) ? 4 : 3;
     _u8g2->setDrawColor(1);
     _u8g2->drawBox(0, 0, 128, 13);
     _u8g2->setDrawColor(0);
@@ -320,8 +320,19 @@ void OledDisplay::render() {
             _u8g2->drawStr(0, 63, line);
         }
 
+    } else if (_pageIdx == 2) {
+        // PÁGINA 3: Créditos y Versión del Firmware
+        _u8g2->setFont(u8g2_font_7x14B_tr);
+        _u8g2->drawStr(4, 29, "MicroTracker");
+        _u8g2->setFont(u8g2_font_6x12_tr);
+        snprintf(line, sizeof(line), "APRS 1200  v%s", MT_FIRMWARE_VERSION);
+        _u8g2->drawStr(0, 44, line);
+        _u8g2->setFont(u8g2_font_6x10_tr);
+        _u8g2->drawStr(0, 56, "by LU4HNE | ESP32-C3");
+        _u8g2->drawStr(0, 64, "github/lu4hne");
+
     } else {
-        // PÁGINA 3: Mensajes APRS o Último Paquete RX (2 líneas grandes de texto)
+        // PÁGINA 4: Mensajes APRS o Último Paquete RX (2 líneas grandes de texto)
         const char* title = _hasMsg ? _msgLine1 : _rxLine1;
         const char* body  = _hasMsg ? _msgLine2 : _rxLine2;
 
